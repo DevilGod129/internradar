@@ -1,4 +1,4 @@
-# REQUIREMENTS — internwatch
+# REQUIREMENTS — internradar
 Goal: detect new internship postings on Nepali company career pages and alert via Telegram.
 MVP:
 - R1 Seed ~12 company career URLs; admin can add/remove sites.
