@@ -18,3 +18,22 @@ export class FetchError extends Error {
     this.status = status;
   }
 }
+
+export type ModelErrorCode =
+  | 'MODEL_HTTP_ERROR'
+  | 'MODEL_INVALID_OUTPUT'
+  | 'MODEL_TIMEOUT'
+  | 'MODEL_RATE_LIMITED';
+
+export class ModelError extends Error {
+  public readonly code: ModelErrorCode;
+  public readonly status?: number;
+
+  constructor(code: ModelErrorCode, message: string, status?: number) {
+    super(message);
+    this.name = 'ModelError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
