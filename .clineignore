@@ -1,0 +1,4 @@
+node_modules/
+.next/
+snapshots/
+package-lock.json
