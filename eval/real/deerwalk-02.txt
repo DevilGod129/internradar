@@ -1,0 +1,10 @@
+IOT and Robotics Internship
+
+Job Role: Intern
+Location: Remote
+
+Required knowledge includes Arduino,
+ESP32, STM32, sensors, PCB design,
+IoT communication and robotics.
+
+Application Deadline: 9/26/2026.

@@ -3,7 +3,7 @@ Goal: detect new internship postings on Nepali company career pages and alert vi
 MVP:
 - R1 Seed ~12 company career URLs; admin can add/remove sites.
 - R2 Scheduled check (GitHub Actions, every 6h): fetch, strip to text, hash, store snapshot.
-- R3 On change: take added text only, classify with Gemini -> {isInternship, title, deadline, applyUrl}, validated by zod.
+- R3 On change: take added text only and classify with Gemini. Return a list of detected postings (usually 0 or 1, but possibly multiple), each containing {isInternship, title, deadline, applyUrl}. Validate the output with Zod.
 - R4 Store postings in Supabase, deduped by company+title+url.
 - R5 Telegram alert for each new internship posting; first run per site = baseline, no alert.
 - R6 Dashboard: sites with last-checked time, status and detected postings.
