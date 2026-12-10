@@ -1,20 +1,36 @@
 # HANDOFF — internradar
 
 ## Status
-- **Current Task**: T001 Complete.
+T001–T005 done and committed. Next: T006 (runCheck script).
 
-## Progress Summary
-- [x] **T001: Project Scaffolding & Setup**
-  - Confirmed project name `internradar` across `package.json`, `README.md`, `docs/REQUIREMENTS.md`.
-  - Installed `vitest` devDependency without touching Next.js scaffold.
-  - Added `vitest.config.ts` with Node environment and `@` path alias.
-  - Created smoke test `tests/scaffold.test.ts`.
-  - Added `.env.example` with empty keys and required comments (`SUPABASE_SERVICE_ROLE_KEY` server-only notice, `GEMINI_API_KEY` separation notice).
-  - Updated `.gitignore` with `!.env.example` and `snapshots/`.
-  - Verified `npm test`, `npm run lint`, `npm run build`.
+## Done
+- T001 scaffold: Next.js 16, TS strict, Tailwind, vitest, .env.example, .gitignore, .clineignore.
+- T002 lib/fetchPage.ts, lib/cleanText.ts, lib/errors.ts (polite fetch, robots, size cap, text cleaning).
+- T003 lib/diff.ts: hashText, diffAdded (baseline on first run).
+- T004 lib/deadline.ts (isExpired, shouldAlert), lib/classify.ts (Gemini REST + zod, retry once on bad JSON, typed ModelError).
+- T005 supabase/migrations/001_init.sql, lib/db.ts, lib/db.supabase.ts, scripts/db-smoke.ts, tests/db.test.ts.
+- eval/: labels.json + examples (26 examples; 8 synthetic positives, real negatives).
+- Live smoke test: classifier works against the real API (scripts/try-classify.ts).
 
-## Next Step
-- **T002: fetchPage + cleanText**
-  - Implement polite fetching (`fetchPage`) with timeout, custom User-Agent, and `robots.txt` compliance.
-  - Implement text extraction (`cleanText`) stripping HTML tags and unwanted boilerplate.
-  - Add unit tests in `tests/fetchPage.test.ts` with HTML fixtures.
+## Known issues
+- Gemini returns 503/timeouts at busy times; classify does not retry those.
+- npm audit: dev-tooling findings (vitest/tinypool) and cheerio's css-what; not fixing with --force.
+- fetchPage: verify redirect handling and robots 5xx behaviour (see tests).
+
+## Rules to keep in T006
+- Save a snapshot ONLY after classification succeeded for that site.
+- Classify only when the hash changed and there are added lines.
+- First run per site = baseline, no alerts.
+- On MODEL_RATE_LIMITED stop all model calls for the run; on other errors log and continue with the next site.
+- Insert posting, then Telegram, then markNotified; unsent alerts are retried next run.
+
+## Commands
+npm test; npx tsc --noEmit; npm run lint
+npx tsx --env-file=.env.local scripts/try-classify.ts
+npx tsx --env-file=.env.local scripts/db-smoke.ts
+
+## Env
+GEMINI_API_KEY (separate from Cline's), GEMINI_MODEL (a model tested in AI Studio), SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (server-only), TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, ADMIN_PASSWORD
+
+## Next step
+T006 per docs/TASKS.md.

@@ -1,8 +1,6 @@
 export interface PostingLike {
   isInternship: boolean;
-  deadlineText?: string | null;
-  [key: string]: unknown;
-}
+  deadlineText?: string | null}
 
 const MONTH_NAMES: Record<string, number> = {
   jan: 0,

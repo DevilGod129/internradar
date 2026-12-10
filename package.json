@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "cheerio": "^1.2.0",
     "next": "16.5.1",
     "react": "19.3.1",
