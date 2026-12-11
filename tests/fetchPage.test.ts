@@ -50,139 +50,217 @@ describe('fetchPage', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('handles robots.txt: disallowed=ROBOTS_DISALLOWED, 404=allowed, 5xx=HTTP_ERROR, timeout=TIMEOUT', async () => {
-    const disallowedFetch = vi.fn().mockImplementation(async (url: string | URL) =>
-      url.toString().endsWith('/robots.txt')
-        ? new Response(syntheticRobots, { status: 200 })
-        : new Response(syntheticHtml, { status: 200, headers: { 'content-type': 'text/html' } })
-    );
-    await expectErrorCode(
-      fetchPage('https://example.com/disallowed-careers/', { fetchFn: disallowedFetch as unknown as typeof fetch }),
-      'ROBOTS_DISALLOWED'
-    );
-
-    const notFoundRobotsFetch = vi.fn().mockImplementation(async (url: string | URL) =>
-      url.toString().endsWith('/robots.txt')
-        ? new Response('Not Found', { status: 404 })
-        : new Response(syntheticHtml, { status: 200, headers: { 'content-type': 'text/html' } })
-    );
-    const ok = await fetchPage('https://example.com/disallowed-careers/', {
-      fetchFn: notFoundRobotsFetch as unknown as typeof fetch,
+  it('refuses redirect to a disallowed host with ROBOTS_DISALLOWED', async () => {
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL) => {
+      const u = url.toString();
+      if (u === 'https://a.example/robots.txt') return new Response('', { status: 404 });
+      if (u === 'https://a.example/start') {
+        return new Response(null, { status: 302, headers: { location: 'https://b.example/blocked' } });
+      }
+      if (u === 'https://b.example/robots.txt') {
+        return new Response('User-agent: *\nDisallow: /blocked', { status: 200 });
+      }
+      return new Response(syntheticHtml, { status: 200, headers: { 'content-type': 'text/html' } });
     });
-    expect(ok.status).toBe(200);
 
-    const err500RobotsFetch = vi.fn().mockResolvedValue(new Response('Server Error', { status: 503 }));
     await expectErrorCode(
-      fetchPage('https://example.com/careers', { fetchFn: err500RobotsFetch as unknown as typeof fetch }),
-      'HTTP_ERROR'
-    );
-
-    const timeoutRobotsFetch = vi.fn().mockImplementation((_u: string | URL, init?: RequestInit) =>
-      new Promise((_, reject) => {
-        init?.signal?.addEventListener('abort', () => {
-          const e = new Error('Aborted');
-          e.name = 'AbortError';
-          reject(e);
-        });
-      })
-    );
-    await expectErrorCode(
-      fetchPage('https://example.com/careers', { fetchFn: timeoutRobotsFetch as unknown as typeof fetch, timeoutMs: 25 }),
-      'TIMEOUT'
+      fetchPage('https://a.example/start', { fetchFn: mockFetch as unknown as typeof fetch }),
+      'ROBOTS_DISALLOWED'
     );
   });
 
-
-  it('follows redirects manually, re-checks robots.txt and protocol, and fails over 5 hops', async () => {
-    const disallowedRedirectFetch = vi.fn().mockImplementation(async (url: string | URL) => {
-      const u = url.toString();
-      if (u === 'https://a.example/robots.txt') return new Response('', { status: 404 });
-      if (u === 'https://a.example/go') {
-        return new Response(null, { status: 302, headers: { location: 'https://b.example/blocked' } });
-      }
-      if (u === 'https://b.example/robots.txt') return new Response('User-agent: *\nDisallow: /', { status: 200 });
-      return new Response(syntheticHtml, { status: 200, headers: { 'content-type': 'text/html' } });
-    });
-    await expectErrorCode(
-      fetchPage('https://a.example/go', { fetchFn: disallowedRedirectFetch as unknown as typeof fetch }),
-      'ROBOTS_DISALLOWED'
-    );
-
-    const badProtocolRedirectFetch = vi.fn().mockImplementation(async (url: string | URL) => {
+  it('refuses more than 5 redirects with TOO_MANY_REDIRECTS', async () => {
+    let count = 0;
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL) => {
       if (url.toString().endsWith('/robots.txt')) return new Response('', { status: 404 });
-      return new Response(null, { status: 302, headers: { location: 'ftp://other.example/file' } });
+      count += 1;
+      return new Response(null, { status: 302, headers: { location: `https://example.com/hop-${count}` } });
     });
-    await expectErrorCode(
-      fetchPage('https://a.example/go', { fetchFn: badProtocolRedirectFetch as unknown as typeof fetch }),
-      'BAD_PROTOCOL'
-    );
 
-    let hops = 0;
-    const tooManyFetch = vi.fn().mockImplementation(async (url: string | URL) => {
-      if (url.toString().endsWith('/robots.txt')) return new Response('', { status: 404 });
-      hops += 1;
-      return new Response(null, { status: 302, headers: { location: `https://example.com/hop-${hops}` } });
-    });
     await expectErrorCode(
-      fetchPage('https://example.com/start', { fetchFn: tooManyFetch as unknown as typeof fetch }),
+      fetchPage('https://example.com/start', { fetchFn: mockFetch as unknown as typeof fetch }),
       'TOO_MANY_REDIRECTS'
     );
   });
 
-  it('handles HTTP_ERROR, NOT_HTML, TOO_LARGE, and TIMEOUT on target page', async () => {
-    const err404Fetch = vi.fn().mockImplementation(async (url: string | URL) =>
-      url.toString().endsWith('/robots.txt')
-        ? new Response('', { status: 404 })
-        : new Response('Missing', { status: 404 })
-    );
+  it('resolves relative Location header on redirect', async () => {
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL) => {
+      const u = url.toString();
+      if (u.endsWith('/robots.txt')) return new Response('', { status: 404 });
+      if (u === 'https://example.com/start') {
+        return new Response(null, { status: 302, headers: { location: '/target-page' } });
+      }
+      if (u === 'https://example.com/target-page') {
+        return new Response(syntheticHtml, { status: 200, headers: { 'content-type': 'text/html' } });
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const res = await fetchPage('https://example.com/start', { fetchFn: mockFetch as unknown as typeof fetch });
+    expect(res.url).toBe('https://example.com/target-page');
+    expect(res.status).toBe(200);
+    expect(res.html).toContain('Careers &amp; Opportunities');
+  });
+
+  it('refuses fetch when robots.txt returns 5xx status with HTTP_ERROR', async () => {
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL) => {
+      if (url.toString().endsWith('/robots.txt')) {
+        return new Response('Server Error', { status: 500 });
+      }
+      return new Response(syntheticHtml, { status: 200, headers: { 'content-type': 'text/html' } });
+    });
+
     await expectErrorCode(
-      fetchPage('https://example.com/missing', { fetchFn: err404Fetch as unknown as typeof fetch }),
+      fetchPage('https://example.com/careers', { fetchFn: mockFetch as unknown as typeof fetch }),
       'HTTP_ERROR'
     );
+  });
 
-    const jsonFetch = vi.fn().mockImplementation(async (url: string | URL) =>
-      url.toString().endsWith('/robots.txt')
-        ? new Response('', { status: 404 })
-        : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
-    );
-    await expectErrorCode(
-      fetchPage('https://example.com/api', { fetchFn: jsonFetch as unknown as typeof fetch }),
-      'NOT_HTML'
-    );
-
-    const bigHeaderFetch = vi.fn().mockImplementation(async (url: string | URL) =>
-      url.toString().endsWith('/robots.txt')
-        ? new Response('', { status: 404 })
-        : new Response('ok', { status: 200, headers: { 'content-type': 'text/html', 'content-length': '3000000' } })
-    );
-    await expectErrorCode(
-      fetchPage('https://example.com/big', { fetchFn: bigHeaderFetch as unknown as typeof fetch }),
-      'TOO_LARGE'
-    );
-
-    const bigBodyFetch = vi.fn().mockImplementation(async (url: string | URL) =>
-      url.toString().endsWith('/robots.txt')
-        ? new Response('', { status: 404 })
-        : new Response('x'.repeat(200), { status: 200, headers: { 'content-type': 'text/html' } })
-    );
-    await expectErrorCode(
-      fetchPage('https://example.com/bigbody', { fetchFn: bigBodyFetch as unknown as typeof fetch, maxSizeBytes: 50 }),
-      'TOO_LARGE'
-    );
-
-    const slowFetch = vi.fn().mockImplementation(async (url: string | URL, init?: RequestInit) => {
-      if (url.toString().endsWith('/robots.txt')) return new Response('', { status: 404 });
-      return new Promise((_, reject) => {
-        init?.signal?.addEventListener('abort', () => {
-          const e = new Error('Aborted');
-          e.name = 'AbortError';
-          reject(e);
+  it('refuses fetch when robots.txt times out with TIMEOUT', async () => {
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      if (url.toString().endsWith('/robots.txt')) {
+        return new Promise((_, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const err = new Error('Aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
         });
-      });
+      }
+      return new Response(syntheticHtml, { status: 200, headers: { 'content-type': 'text/html' } });
     });
+
     await expectErrorCode(
-      fetchPage('https://example.com/slow', { fetchFn: slowFetch as unknown as typeof fetch, timeoutMs: 25 }),
+      fetchPage('https://example.com/careers', {
+        fetchFn: mockFetch as unknown as typeof fetch,
+        timeoutMs: 25,
+      }),
       'TIMEOUT'
     );
+  });
+
+  it('allows fetch when robots.txt returns 404', async () => {
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL) => {
+      if (url.toString().endsWith('/robots.txt')) {
+        return new Response('Not Found', { status: 404 });
+      }
+      return new Response(syntheticHtml, { status: 200, headers: { 'content-type': 'text/html' } });
+    });
+
+    const res = await fetchPage('https://example.com/careers', { fetchFn: mockFetch as unknown as typeof fetch });
+    expect(res.status).toBe(200);
+    expect(res.html).toContain('Careers &amp; Opportunities');
+  });
+
+  it('refuses target page 404 with HTTP_ERROR', async () => {
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL) => {
+      if (url.toString().endsWith('/robots.txt')) return new Response('', { status: 404 });
+      return new Response('Not Found', { status: 404 });
+    });
+
+    await expectErrorCode(
+      fetchPage('https://example.com/notfound', { fetchFn: mockFetch as unknown as typeof fetch }),
+      'HTTP_ERROR'
+    );
+  });
+
+  it('refuses application/json with NOT_HTML', async () => {
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL) => {
+      if (url.toString().endsWith('/robots.txt')) return new Response('', { status: 404 });
+      return new Response('{"key": "value"}', { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+
+    await expectErrorCode(
+      fetchPage('https://example.com/api', { fetchFn: mockFetch as unknown as typeof fetch }),
+      'NOT_HTML'
+    );
+  });
+
+  it('refuses oversized body with Content-Length header with TOO_LARGE', async () => {
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL) => {
+      if (url.toString().endsWith('/robots.txt')) return new Response('', { status: 404 });
+      return new Response('ok', { status: 200, headers: { 'content-type': 'text/html', 'content-length': '3000000' } });
+    });
+
+    await expectErrorCode(
+      fetchPage('https://example.com/big-header', { fetchFn: mockFetch as unknown as typeof fetch, maxSizeBytes: 1000 }),
+      'TOO_LARGE'
+    );
+  });
+
+  it('refuses oversized body without Content-Length header with TOO_LARGE', async () => {
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL) => {
+      if (url.toString().endsWith('/robots.txt')) return new Response('', { status: 404 });
+      return new Response('a'.repeat(200), { status: 200, headers: { 'content-type': 'text/html' } });
+    });
+
+    await expectErrorCode(
+      fetchPage('https://example.com/big-body', { fetchFn: mockFetch as unknown as typeof fetch, maxSizeBytes: 50 }),
+      'TOO_LARGE'
+    );
+  });
+
+  it('times out when headers arrive but body stalls with TIMEOUT', async () => {
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      if (url.toString().endsWith('/robots.txt')) {
+        return new Response('', { status: 404 });
+      }
+
+      const stream = new ReadableStream({
+        pull() {
+          return new Promise((_, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              const err = new Error('Aborted');
+              err.name = 'AbortError';
+              reject(err);
+            });
+          });
+        },
+      });
+
+      return new Response(stream, {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      });
+    });
+
+    await expectErrorCode(
+      fetchPage('https://example.com/stalled-body', {
+        fetchFn: mockFetch as unknown as typeof fetch,
+        timeoutMs: 25,
+      }),
+      'TIMEOUT'
+    );
+  });
+
+  it('cancels body of intermediate redirect response and unused robots.txt response', async () => {
+    let robotsCancelCalled = false;
+    let redirectCancelCalled = false;
+
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL) => {
+      const u = url.toString();
+      if (u === 'https://example.com/robots.txt') {
+        const bodyStream = new ReadableStream({
+          cancel() {
+            robotsCancelCalled = true;
+          },
+        });
+        return new Response(bodyStream, { status: 404 });
+      }
+      if (u === 'https://example.com/start') {
+        const bodyStream = new ReadableStream({
+          cancel() {
+            redirectCancelCalled = true;
+          },
+        });
+        return new Response(bodyStream, { status: 302, headers: { location: 'https://example.com/target' } });
+      }
+      return new Response(syntheticHtml, { status: 200, headers: { 'content-type': 'text/html' } });
+    });
+
+    const res = await fetchPage('https://example.com/start', { fetchFn: mockFetch as unknown as typeof fetch });
+    expect(res.status).toBe(200);
+    expect(robotsCancelCalled).toBe(true);
+    expect(redirectCancelCalled).toBe(true);
   });
 });

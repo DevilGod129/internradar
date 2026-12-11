@@ -36,26 +36,6 @@ function validateHttpUrl(rawUrl: string): URL {
   return parsed;
 }
 
-async function fetchWithTimeout(
-  fetchFn: typeof fetch,
-  url: string,
-  init: RequestInit,
-  timeoutMs: number
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetchFn(url, { ...init, signal: controller.signal });
-  } catch (err: unknown) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new FetchError('TIMEOUT', `Request timed out after ${timeoutMs}ms`);
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 async function checkRobotsTxt(
   fetchFn: typeof fetch,
   targetUrl: URL,
@@ -63,37 +43,52 @@ async function checkRobotsTxt(
   timeoutMs: number
 ): Promise<void> {
   const robotsUrl = `${targetUrl.origin}/robots.txt`;
-  const robotsRes = await fetchWithTimeout(
-    fetchFn,
-    robotsUrl,
-    {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const robotsRes = await fetchFn(robotsUrl, {
       headers: { 'User-Agent': userAgent },
       redirect: 'follow',
-    },
-    timeoutMs
-  );
+      signal: controller.signal,
+    });
 
-  if (robotsRes.status === 404) {
-    return;
-  }
+    if (robotsRes.status === 404) {
+      robotsRes.body?.cancel();
+      return;
+    }
 
-  if (robotsRes.status >= 500) {
-    throw new FetchError(
-      'HTTP_ERROR',
-      `robots.txt returned HTTP ${robotsRes.status}`,
-      robotsRes.status
-    );
-  }
-
-  if (robotsRes.ok) {
-    const robotsTxt = await robotsRes.text();
-    const robots = robotsParser(robotsUrl, robotsTxt);
-    if (robots.isAllowed(targetUrl.toString(), userAgent) === false) {
+    if (robotsRes.status >= 500) {
+      robotsRes.body?.cancel();
       throw new FetchError(
-        'ROBOTS_DISALLOWED',
-        `Fetch disallowed by robots.txt for URL: ${targetUrl.toString()}`
+        'HTTP_ERROR',
+        `robots.txt returned HTTP ${robotsRes.status}`,
+        robotsRes.status
       );
     }
+
+    if (robotsRes.ok) {
+      const robotsTxt = await robotsRes.text();
+      const robots = robotsParser(robotsUrl, robotsTxt);
+      if (robots.isAllowed(targetUrl.toString(), userAgent) === false) {
+        throw new FetchError(
+          'ROBOTS_DISALLOWED',
+          `Fetch disallowed by robots.txt for URL: ${targetUrl.toString()}`
+        );
+      }
+    } else {
+      robotsRes.body?.cancel();
+    }
+  } catch (err: unknown) {
+    if (err instanceof FetchError) {
+      throw err;
+    }
+    if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+      throw new FetchError('TIMEOUT', `robots.txt request timed out after ${timeoutMs}ms`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -108,102 +103,114 @@ export async function fetchPage(
 
   let currentUrl = url;
   let redirectCount = 0;
-  let response: Response;
 
   while (true) {
     const parsedUrl = validateHttpUrl(currentUrl);
     await checkRobotsTxt(fetchFn, parsedUrl, userAgent, timeoutMs);
 
-    response = await fetchWithTimeout(
-      fetchFn,
-      parsedUrl.toString(),
-      {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetchFn(parsedUrl.toString(), {
         headers: { 'User-Agent': userAgent },
         redirect: 'manual',
-      },
-      timeoutMs
-    );
+        signal: controller.signal,
+      });
 
-    const isRedirect = response.status >= 300 && response.status < 400;
-    const location = response.headers.get('location');
+      const isRedirect = response.status >= 300 && response.status < 400;
+      const location = response.headers.get('location');
 
-    if (isRedirect && location) {
-      redirectCount += 1;
-      if (redirectCount > MAX_REDIRECTS) {
+      if (isRedirect && location) {
+        response.body?.cancel();
+        redirectCount += 1;
+        if (redirectCount > MAX_REDIRECTS) {
+          throw new FetchError(
+            'TOO_MANY_REDIRECTS',
+            `Exceeded maximum of ${MAX_REDIRECTS} redirects`
+          );
+        }
+        currentUrl = new URL(location, parsedUrl).toString();
+        continue;
+      }
+
+      if (!response.ok) {
+        response.body?.cancel();
         throw new FetchError(
-          'TOO_MANY_REDIRECTS',
-          `Exceeded maximum of ${MAX_REDIRECTS} redirects`
+          'HTTP_ERROR',
+          `HTTP ${response.status}: ${response.statusText || 'Fetch failed'}`,
+          response.status
         );
       }
-      currentUrl = new URL(location, parsedUrl).toString();
-      continue;
-    }
 
-    break;
-  }
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
+        response.body?.cancel();
+        throw new FetchError(
+          'NOT_HTML',
+          `Unsupported content-type: "${contentType}". Expected text/html`
+        );
+      }
 
-  if (!response.ok) {
-    throw new FetchError(
-      'HTTP_ERROR',
-      `HTTP ${response.status}: ${response.statusText || 'Fetch failed'}`,
-      response.status
-    );
-  }
+      const contentLengthHeader = response.headers.get('content-length');
+      if (contentLengthHeader) {
+        const contentLength = parseInt(contentLengthHeader, 10);
+        if (!isNaN(contentLength) && contentLength > maxSizeBytes) {
+          response.body?.cancel();
+          throw new FetchError(
+            'TOO_LARGE',
+            `Response size (${contentLength} bytes) exceeds cap of ${maxSizeBytes} bytes`
+          );
+        }
+      }
 
-  const contentType = response.headers.get('content-type') || '';
-  if (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
-    throw new FetchError(
-      'NOT_HTML',
-      `Unsupported content-type: "${contentType}". Expected text/html`
-    );
-  }
+      let html = '';
+      if (response.body && typeof response.body.getReader === 'function') {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let totalBytes = 0;
 
-  const contentLengthHeader = response.headers.get('content-length');
-  if (contentLengthHeader) {
-    const contentLength = parseInt(contentLengthHeader, 10);
-    if (!isNaN(contentLength) && contentLength > maxSizeBytes) {
-      throw new FetchError(
-        'TOO_LARGE',
-        `Response size (${contentLength} bytes) exceeds cap of ${maxSizeBytes} bytes`
-      );
-    }
-  }
-
-  let html = '';
-  if (response.body && typeof response.body.getReader === 'function') {
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder('utf-8');
-    let totalBytes = 0;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        totalBytes += value.length;
-        if (totalBytes > maxSizeBytes) {
-          await reader.cancel();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            totalBytes += value.length;
+            if (totalBytes > maxSizeBytes) {
+              await reader.cancel();
+              throw new FetchError(
+                'TOO_LARGE',
+                `Response body exceeded max size of ${maxSizeBytes} bytes`
+              );
+            }
+            html += decoder.decode(value, { stream: true });
+          }
+        }
+        html += decoder.decode();
+      } else {
+        html = await response.text();
+        if (Buffer.byteLength(html, 'utf-8') > maxSizeBytes) {
           throw new FetchError(
             'TOO_LARGE',
             `Response body exceeded max size of ${maxSizeBytes} bytes`
           );
         }
-        html += decoder.decode(value, { stream: true });
       }
-    }
-    html += decoder.decode();
-  } else {
-    html = await response.text();
-    if (Buffer.byteLength(html, 'utf-8') > maxSizeBytes) {
-      throw new FetchError(
-        'TOO_LARGE',
-        `Response body exceeded max size of ${maxSizeBytes} bytes`
-      );
+
+      return {
+        url: currentUrl,
+        html,
+        status: response.status,
+      };
+    } catch (err: unknown) {
+      if (err instanceof FetchError) {
+        throw err;
+      }
+      if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        throw new FetchError('TIMEOUT', `Request timed out after ${timeoutMs}ms`);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
   }
-
-  return {
-    url: currentUrl,
-    html,
-    status: response.status,
-  };
 }
