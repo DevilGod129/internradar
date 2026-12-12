@@ -5,7 +5,7 @@ import { hashText } from '../lib/diff';
 import { FetchError, ModelError } from '../lib/errors';
 import { FetchPageResult } from '../lib/fetchPage';
 import { NotificationPayload, Notifier } from '../lib/notify';
-import { runCheck } from '../lib/runCheck';
+import { runCheck, exitCodeFor } from '../lib/runCheck';
 
 function makeFakeFetch(pages: Record<string, string | Error>) {
   return vi.fn(async (url: string): Promise<FetchPageResult> => {
@@ -757,6 +757,35 @@ describe('runCheck', () => {
     expect(classify).toHaveBeenCalledWith('Line 2\nLine 3');
   });
 
+});
+
+describe('exitCodeFor', () => {
+  const base = {
+    sitesChecked: 0,
+    baseline: 0,
+    unchanged: 0,
+    changed: 0,
+    removalsOnly: 0,
+    errors: 0,
+    skippedRateLimit: 0,
+    postingsInserted: 0,
+    notificationsSent: 0,
+    retriedNotifications: 0,
+    rateLimited: false,
+  };
+
+  it('returns 2 when every checked site failed', () => {
+    expect(exitCodeFor({ ...base, sitesChecked: 3, errors: 3 })).toBe(2);
+  });
+
+  it('returns 0 when at least one site did not fail', () => {
+    expect(exitCodeFor({ ...base, sitesChecked: 3, errors: 2 })).toBe(0);
+    expect(exitCodeFor({ ...base, sitesChecked: 3, errors: 0 })).toBe(0);
+  });
+
+  it('returns 0 when no sites were checked', () => {
+    expect(exitCodeFor({ ...base, sitesChecked: 0, errors: 0 })).toBe(0);
+  });
 });
 
 

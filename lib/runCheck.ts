@@ -333,3 +333,11 @@ export async function runCheck(deps: RunCheckDeps): Promise<RunCheckSummary> {
   return summary;
 }
 
+export function exitCodeFor(summary: RunCheckSummary): number {
+  // A total outage (every checked site failed) shows red in GitHub.
+  if (summary.sitesChecked > 0 && summary.errors === summary.sitesChecked) {
+    return 2;
+  }
+  return 0;
+}
+

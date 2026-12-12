@@ -7,7 +7,7 @@ import { SupabaseRepository } from '../lib/db.supabase';
 import { fetchPage } from '../lib/fetchPage';
 import { ConsoleNotifier } from '../lib/notify';
 import { DiscordNotifier } from '../lib/discord';
-import { runCheck } from '../lib/runCheck';
+import { runCheck, exitCodeFor, RunCheckSummary } from '../lib/runCheck';
 
 const dryRunSiteSchema = z.array(
   z.object({
@@ -107,6 +107,29 @@ async function loadDryRunRepo(): Promise<{ repo: InMemoryRepository; baselineExi
   return { repo, baselineExistedBeforeRun };
 }
 
+function writeStepSummary(summary: RunCheckSummary): void {
+  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath) return;
+  const rows = [
+    ['Sites checked', summary.sitesChecked],
+    ['Baselines', summary.baseline],
+    ['Unchanged', summary.unchanged],
+    ['Changed', summary.changed],
+    ['Removals only', summary.removalsOnly],
+    ['Errors', summary.errors],
+    ['Postings inserted', summary.postingsInserted],
+    ['Notifications sent', summary.notificationsSent],
+  ]
+    .map(([name, value]) => `| ${name} | ${value} |`)
+    .join('\n');
+  const md = `## internradar check run\n\n| Metric | Value |\n| --- | --- |\n${rows}\n`;
+  try {
+    fs.appendFileSync(summaryPath, md, 'utf8');
+  } catch {
+    // Best-effort; never fail the run over the step summary.
+  }
+}
+
 async function main() {
   const flags = parseFlags(process.argv.slice(2));
 
@@ -168,9 +191,11 @@ async function main() {
   }
 
   console.log('Run summary:', JSON.stringify(summary));
+  writeStepSummary(summary);
+  process.exitCode = exitCodeFor(summary);
 }
 
 main().catch((err) => {
-  console.error('run-check failed:', err);
-  process.exit(1);
+  console.error('run-check failed:', err instanceof Error ? err.message : String(err));
+  process.exitCode = 1;
 });
