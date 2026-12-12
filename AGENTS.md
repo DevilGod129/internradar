@@ -46,3 +46,7 @@ Never list or search node_modules, .next or snapshots. Use git ls-files, not rec
 <!-- AI Hallucination guardrails -->
 
 Never say a task is complete unless the pasted output of npm test, npx tsc --noEmit, npm run lint and npm run build is fully green. Report failures honestly. Never write files through shell redirection or Set-Content; use the edit tools.
+
+## Design rules:
+
+UI work must follow docs/DESIGN.md

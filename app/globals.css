@@ -1,26 +1,75 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  color-scheme: light dark;
+  --paper: #f2f5f3;
+  --surface: #ffffff;
+  --ink: #10201e;
+  --muted: #566663;
+  --line: #d3ddda;
+  --signal: #0b7a6f;
+  --warn: #b45309;
+  --bad: #be123c;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --paper: #0c1514;
+    --surface: #121e1c;
+    --ink: #e8f0ee;
+    --muted: #90a5a1;
+    --line: #243532;
+    --signal: #3cc8b4;
+    --warn: #f0b04a;
+    --bad: #fb7185;
   }
 }
 
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-signal: var(--signal);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-sans:
+    var(--font-body-face), var(--font-deva-face), ui-sans-serif, system-ui,
+    sans-serif;
+  --font-display:
+    var(--font-display-face), var(--font-body-face), var(--font-deva-face),
+    ui-sans-serif, system-ui, sans-serif;
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 3px;
+}
+
+@keyframes blip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.blip {
+  animation: blip-in 0.5s ease-out both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blip {
+    animation: none;
+  }
 }

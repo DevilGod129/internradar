@@ -1,17 +1,57 @@
 import { Suspense } from "react";
-import Link from "next/link";
+import type { CSSProperties } from "react";
 import { connection } from "next/server";
 import { SupabaseRepository } from "@/lib/db.supabase";
 import { isExpired } from "@/lib/deadline";
+import SiteHeader from "./site-header";
 
 const TZ = "Asia/Kathmandu";
 
-function fmtDateTime(iso: string): string {
-  return new Date(iso).toLocaleString("en-GB", {
-    timeZone: TZ,
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
+type Tone = "ok" | "warn" | "bad" | "idle";
+
+const STATUS: Record<string, { tone: Tone; label: string }> = {
+  BASELINE: { tone: "ok", label: "Starting point saved" },
+  UNCHANGED: { tone: "ok", label: "No changes" },
+  CHANGED: { tone: "ok", label: "Page changed" },
+  REMOVALS_ONLY: { tone: "ok", label: "Some text removed" },
+  RATE_LIMITED: { tone: "warn", label: "Paused, classifier quota used up" },
+  SKIPPED_RATE_LIMITED: {
+    tone: "warn",
+    label: "Paused, classifier quota used up",
+  },
+  FETCH_ERROR: { tone: "bad", label: "Could not load the page" },
+  MODEL_ERROR: { tone: "bad", label: "Could not classify the changes" },
+};
+
+function describe(status: string | null): { tone: Tone; label: string } {
+  if (!status) return { tone: "idle", label: "Not checked yet" };
+  return (
+    STATUS[status] ?? {
+      tone: "idle",
+      label: status.replaceAll("_", " ").toLowerCase(),
+    }
+  );
+}
+
+const TONE_BG: Record<Tone, string> = {
+  ok: "bg-signal",
+  warn: "bg-warn",
+  bad: "bg-bad",
+  idle: "border border-muted bg-transparent",
+};
+
+function ago(iso: string, nowMs: number): string {
+  const seconds = Math.max(
+    0,
+    Math.round((nowMs - new Date(iso).getTime()) / 1000),
+  );
+  if (seconds < 90) return "just now";
+  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return rtf.format(-minutes, "minute");
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return rtf.format(-hours, "hour");
+  return rtf.format(-Math.round(hours / 24), "day");
 }
 
 function fmtDate(iso: string): string {
@@ -30,219 +70,218 @@ async function getDashboardData() {
   return { sites, postings };
 }
 
-const STATUS_STYLES: Record<string, string> = {
-  BASELINE: "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
-  UNCHANGED:
-    "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-  CHANGED:
-    "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-  REMOVALS_ONLY:
-    "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
-  RATE_LIMITED:
-    "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
-  SKIPPED_RATE_LIMITED:
-    "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
-  FETCH_ERROR: "bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
-  MODEL_ERROR: "bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
-};
+type PostingItem = Awaited<
+  ReturnType<typeof getDashboardData>
+>["postings"][number];
 
-function StatusBadge({ status }: { status: string | null }) {
-  if (!status)
-    return <span className="text-xs text-zinc-400">Not yet run</span>;
-  const style =
-    STATUS_STYLES[status] ??
-    "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300";
-  return (
-    <span
-      className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${style}`}
-    >
-      {status.replaceAll("_", " ").toLowerCase()}
-    </span>
-  );
-}
-
-function Card({
-  title,
-  value,
-  subtitle,
+function PostingRow({
+  posting,
+  closed,
 }: {
-  title: string;
-  value: React.ReactNode;
-  subtitle: string;
+  posting: PostingItem;
+  closed: boolean;
 }) {
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-      <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
-        {title}
-      </p>
-      <p className="mt-1 text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-        {value}
-      </p>
-      <p className="mt-1 text-xs text-zinc-500">{subtitle}</p>
-    </div>
+    <li className="grid gap-3 py-5 sm:grid-cols-[1fr_auto] sm:items-center sm:gap-6">
+      <div className={closed ? "opacity-70" : ""}>
+        <p className="font-display text-lg font-semibold leading-snug">
+          {posting.title}
+        </p>
+        <p className="mt-1 text-sm text-muted">{posting.siteName}</p>
+        <p className="mt-1 text-sm">
+          {posting.deadline_text ? (
+            <span className={closed ? "text-bad" : "text-signal"}>
+              {closed ? "Deadline passed: " : "Apply by "}
+              {posting.deadline_text}
+            </span>
+          ) : (
+            <span className="text-muted">No deadline stated</span>
+          )}
+        </p>
+        <p className="mt-1 text-xs text-muted">
+          Found {fmtDate(posting.first_seen_at)}
+        </p>
+      </div>
+      {posting.apply_url && !closed ? (
+        <a
+          href={posting.apply_url}
+          target="_blank"
+          rel="noopener noreferrer nofollow"
+          className="inline-flex w-fit items-center rounded-md bg-signal px-4 py-2 text-sm font-semibold text-paper hover:opacity-90"
+        >
+          Apply
+        </a>
+      ) : null}
+    </li>
   );
 }
 
-function EmptyState({ message, hint }: { message: string; hint?: string }) {
-  return (
-    <div className="rounded-lg border border-dashed border-zinc-300 p-8 text-center dark:border-zinc-700">
-      <p className="text-sm text-zinc-600 dark:text-zinc-400">{message}</p>
-      {hint ? <p className="mt-1 text-xs text-zinc-500">{hint}</p> : null}
-    </div>
-  );
+// Wall-clock time is read once per request (after connection()), never during a prerender.
+function requestTimeMs(): number {
+  return Date.now();
 }
 
 async function Dashboard() {
   await connection(); // request-time data: never prerendered at build
+  const nowMs = requestTimeMs();
   const { sites, postings } = await getDashboardData();
 
-  const rows = postings.map((p) => ({
-    posting: p,
-    expired: isExpired(p.deadline_text),
+  const rows = postings.map((posting) => ({
+    posting,
+    expired: isExpired(posting.deadline_text),
   }));
-  const openCount = rows.filter((r) => !r.expired).length;
+  const open = rows.filter((r) => !r.expired);
+  const closed = rows.filter((r) => r.expired);
 
-  let lastRun: { started_at: string; status: string } | null = null;
-  for (const site of sites) {
-    const run = site.latestRun;
-    if (!run) continue;
-    if (!lastRun || run.started_at > lastRun.started_at) {
-      lastRun = { started_at: run.started_at, status: run.status };
-    }
+  const toned = sites.map((site) => ({
+    site,
+    ...describe(site.latestRun?.status ?? null),
+  }));
+  const count = (t: Tone) => toned.filter((x) => x.tone === t).length;
+
+  let latest: string | null = null;
+  for (const s of sites) {
+    if (s.latestRun && (!latest || s.latestRun.started_at > latest))
+      latest = s.latestRun.started_at;
   }
+
+  const headline =
+    open.length === 0
+      ? "No internships open right now."
+      : open.length === 1
+        ? "1 internship is open."
+        : `${open.length} internships are open.`;
+
+  const summary =
+    `Watching ${sites.length} career page${sites.length === 1 ? "" : "s"}. ` +
+    (latest ? `Last check ${ago(latest, nowMs)}.` : "No checks yet.");
+
+  const legendAll: { tone: Tone; n: number; text: string }[] = [
+    { tone: "ok", n: count("ok"), text: "quiet" },
+    { tone: "warn", n: count("warn"), text: "paused" },
+    { tone: "bad", n: count("bad"), text: "failing" },
+    { tone: "idle", n: count("idle"), text: "not checked yet" },
+  ];
+  const legend = legendAll.filter((x) => x.n > 0);
+
+  const stripLabel = `Status of ${sites.length} watched pages: ${legend.map((l) => `${l.n} ${l.text}`).join(", ")}`;
 
   return (
     <>
-      <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card
-          title="Sites tracked"
-          value={sites.length}
-          subtitle="company career pages"
-        />
-        <Card
-          title="Postings found"
-          value={postings.length}
-          subtitle="internships detected so far"
-        />
-        <Card
-          title="Still open"
-          value={openCount}
-          subtitle="deadline not passed or unknown"
-        />
-        <Card
-          title="Last check"
-          value={lastRun ? fmtDateTime(lastRun.started_at) : "—"}
-          subtitle={
-            lastRun
-              ? `status: ${lastRun.status.replaceAll("_", " ").toLowerCase()}`
-              : "no runs yet"
-          }
-        />
-      </div>
+      <section aria-labelledby="status-heading">
+        <h1
+          id="status-heading"
+          className="font-display text-4xl font-semibold leading-[1.05] tracking-tight text-balance sm:text-5xl"
+        >
+          {headline}
+        </h1>
+        <p className="mt-3 max-w-prose text-lg text-muted">{summary}</p>
 
-      <section className="mb-10">
-        <h2 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-          Detected postings
-        </h2>
-        {rows.length === 0 ? (
-          <EmptyState
-            message="No internship postings detected yet."
-            hint="The first check of each site only records a baseline; alerts start from the next change."
-          />
-        ) : (
-          <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-zinc-50 text-xs uppercase text-zinc-500 dark:bg-zinc-900">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Title</th>
-                  <th className="px-4 py-3 font-medium">Company</th>
-                  <th className="px-4 py-3 font-medium">Deadline</th>
-                  <th className="px-4 py-3 font-medium">Apply</th>
-                  <th className="px-4 py-3 font-medium">First seen</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                {rows.map(({ posting, expired }) => (
-                  <tr key={posting.id}>
-                    <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
-                      {posting.title}
-                    </td>
-                    <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">
-                      {posting.siteName}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="text-zinc-700 dark:text-zinc-300">
-                        {posting.deadline_text ?? "Not stated"}
-                      </span>
-                      {expired ? (
-                        <span className="ml-2 rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-950 dark:text-rose-300">
-                          expired
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3">
-                      {posting.apply_url ? (
-                        <a
-                          href={posting.apply_url}
-                          target="_blank"
-                          rel="noopener noreferrer nofollow"
-                          className="text-blue-600 underline-offset-4 hover:underline dark:text-blue-400"
-                        >
-                          Apply
-                        </a>
-                      ) : (
-                        <span className="text-zinc-400">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-zinc-500">
-                      {fmtDate(posting.first_seen_at)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <div
+          role="img"
+          aria-label={stripLabel}
+          className="mt-6 flex flex-wrap gap-2"
+        >
+          {toned.map(({ site, tone, label }, i) => (
+            <span
+              key={site.id}
+              title={`${site.name}: ${label}`}
+              style={{ "--i": i } as CSSProperties}
+              className={`blip size-3.5 rounded-full ${TONE_BG[tone]}`}
+            />
+          ))}
+        </div>
+
+        <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted">
+          {legend.map((l) => (
+            <li key={l.tone} className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className={`size-2 rounded-full ${TONE_BG[l.tone]}`}
+              />
+              {l.n} {l.text}
+            </li>
+          ))}
+        </ul>
       </section>
 
-      <section>
-        <h2 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-          Tracked sites
+      <section aria-labelledby="postings-heading" className="mt-14">
+        <h2
+          id="postings-heading"
+          className="font-display text-2xl font-semibold tracking-tight"
+        >
+          Open internships
+        </h2>
+        {open.length === 0 ? (
+          <p className="mt-3 max-w-prose text-muted">
+            Nothing to apply for yet. When a watched page adds an internship, it
+            appears here and a message is sent to Discord. The first check of
+            each page only saves a starting point, so older listings are not
+            reported.
+          </p>
+        ) : (
+          <ul className="mt-4 divide-y divide-line border-y border-line">
+            {open.map(({ posting }) => (
+              <PostingRow key={posting.id} posting={posting} closed={false} />
+            ))}
+          </ul>
+        )}
+
+        {closed.length > 0 ? (
+          <details className="mt-6">
+            <summary className="cursor-pointer text-sm text-muted hover:text-ink">
+              Closed ({closed.length})
+            </summary>
+            <ul className="mt-2 divide-y divide-line border-y border-line">
+              {closed.map(({ posting }) => (
+                <PostingRow key={posting.id} posting={posting} closed />
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </section>
+
+      <section aria-labelledby="pages-heading" className="mt-14">
+        <h2
+          id="pages-heading"
+          className="font-display text-2xl font-semibold tracking-tight"
+        >
+          Watched pages
         </h2>
         {sites.length === 0 ? (
-          <EmptyState
-            message="No sites tracked yet."
-            hint="Add one from the Admin page."
-          />
+          <p className="mt-3 text-muted">
+            No pages yet. Add one from the Admin page.
+          </p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-zinc-50 text-xs uppercase text-zinc-500 dark:bg-zinc-900">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Site</th>
-                  <th className="px-4 py-3 font-medium">Last check</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                {sites.map((site) => (
-                  <tr key={site.id}>
-                    <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
-                      {site.name}
-                    </td>
-                    <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">
-                      {site.latestRun
-                        ? fmtDateTime(site.latestRun.started_at)
-                        : "—"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={site.latestRun?.status ?? null} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="mt-4 divide-y divide-line border-y border-line">
+            {toned.map(({ site, tone, label }) => (
+              <li
+                key={site.id}
+                className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-3"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    aria-hidden="true"
+                    className={`size-2.5 shrink-0 rounded-full ${TONE_BG[tone]}`}
+                  />
+                  <a
+                    href={site.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="truncate font-medium underline-offset-4 hover:underline"
+                  >
+                    {site.name}
+                  </a>
+                </div>
+                <p className="pl-5 text-sm text-muted sm:pl-0">
+                  {label}
+                  {site.latestRun
+                    ? `, ${ago(site.latestRun.started_at, nowMs)}`
+                    : ""}
+                </p>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
     </>
@@ -251,48 +290,28 @@ async function Dashboard() {
 
 export default function Page() {
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="border-b border-zinc-200 dark:border-zinc-800">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">
-              InternRadar
-            </h1>
-            <p className="text-sm text-zinc-500">
-              Watches Nepali company career pages and alerts when a new
-              internship appears.
-            </p>
-          </div>
-          <nav className="flex items-center gap-2">
-            <Link
-              href="/admin"
-              className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-            >
-              Admin
-            </Link>
-          </nav>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <>
+      <SiteHeader page="dashboard" />
+      <main className="mx-auto w-full max-w-4xl px-5 pb-16 pt-10 sm:px-8 sm:pt-14">
         <Suspense
-          fallback={<p className="text-sm text-zinc-500">Loading dashboard…</p>}
+          fallback={<p className="text-muted">Loading the latest results…</p>}
         >
           <Dashboard />
         </Suspense>
       </main>
-
-      <footer className="mx-auto max-w-6xl px-4 pb-10 text-xs text-zinc-500 sm:px-6">
-        Times are shown in Nepal time. Checks run every 6 hours.{" "}
-        <a
-          href="https://github.com/DevilGod129/internradar"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline underline-offset-4"
-        >
-          Source on GitHub
-        </a>
+      <footer className="mx-auto w-full max-w-4xl px-5 pb-10 text-sm text-muted sm:px-8">
+        <p>Pages are checked every 6 hours. Times are in Nepal time.</p>
+        <p className="mt-1">
+          <a
+            href="https://github.com/DevilGod129/internradar"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-4 hover:text-ink"
+          >
+            Source on GitHub
+          </a>
+        </p>
       </footer>
-    </div>
+    </>
   );
 }

@@ -1,15 +1,25 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import {
+  Bricolage_Grotesque,
+  Noto_Sans,
+  Noto_Sans_Devanagari,
+} from "next/font/google";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const display = Bricolage_Grotesque({
   subsets: ["latin"],
+  variable: "--font-display-face",
+  display: "swap",
 });
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const body = Noto_Sans({
   subsets: ["latin"],
+  variable: "--font-body-face",
+  display: "swap",
+});
+const deva = Noto_Sans_Devanagari({
+  subsets: ["devanagari"],
+  variable: "--font-deva-face",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -18,13 +28,15 @@ export const metadata: Metadata = {
     "Watches Nepali company career pages and alerts when a new internship appears.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${display.variable} ${body.variable} ${deva.variable}`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-screen antialiased">{children}</body>
     </html>
   );
 }

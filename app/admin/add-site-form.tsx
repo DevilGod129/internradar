@@ -1,98 +1,125 @@
-'use client'
+'use client';
 
 import { useActionState, useTransition } from 'react';
 import { addSiteAction } from './actions';
 
+const inputClass =
+  'mt-1.5 w-full rounded-md border border-line bg-paper px-3 py-2.5 text-base text-ink placeholder:text-muted/70 ' +
+  'focus-visible:border-signal disabled:opacity-60';
+
 export default function AddSiteForm() {
   const [state, formAction, isPending] = useActionState(addSiteAction, null);
   const [isTransition, startTransition] = useTransition();
-
   const submitting = isPending || isTransition;
+
+  const nameError = state?.fieldErrors?.name?.[0];
+  const urlError = state?.fieldErrors?.url?.[0];
+  const passwordError = state?.fieldErrors?.password?.[0];
+  const formError = state && state.status === 'error' && state.message && !state.fieldErrors ? state.message : null;
 
   return (
     <form
       action={formAction}
-      className="space-y-3"
+      // Submit through a transition so React does not clear the fields after an error.
       onSubmit={(e) => {
         e.preventDefault();
+        const data = new FormData(e.currentTarget);
         startTransition(() => {
-          formAction(new FormData(e.currentTarget));
+          formAction(data);
         });
       }}
+      className="rounded-lg border border-line bg-surface p-5 sm:p-6"
+      noValidate
     >
-      <div className="bg-card p-4 rounded-lg border border-border/50 shadow-sm">
-        <h2 className="text-sm font-semibold text-foreground mb-3">Add a site to track</h2>
+      <div>
+        <label htmlFor="name" className="text-sm font-medium">
+          Company name
+        </label>
+        <input
+          id="name"
+          name="name"
+          type="text"
+          autoComplete="off"
+          disabled={submitting}
+          maxLength={60}
+          placeholder="e.g. Fusemachines"
+          aria-invalid={nameError ? true : undefined}
+          aria-describedby={nameError ? 'name-error' : undefined}
+          className={inputClass}
+        />
+        {nameError ? (
+          <p id="name-error" role="alert" className="mt-1.5 text-sm text-bad">
+            {nameError}
+          </p>
+        ) : null}
+      </div>
 
-        <div className="space-y-2">
-          <label htmlFor="name" className="text-xs font-medium text-foreground/70">
-            Site name
-          </label>
-          <input
-            id="name"
-            name="name"
-            type="text"
-            autoComplete="off"
-            disabled={submitting}
-            className="w-full rounded border border-input bg-background px-3 py-2 text-sm placeholder:text-foreground/40 focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-70"
-            placeholder="e.g. Fusemachines"
-            maxLength={60}
-          />
-          {state?.fieldErrors?.name && (
-            <p className="text-xs text-destructive">{state.fieldErrors.name[0]}</p>
-          )}
-        </div>
-
-        <div className="space-y-2">
-          <label htmlFor="url" className="text-xs font-medium text-foreground/70">
-            Career page URL
-          </label>
-          <input
-            id="url"
-            name="url"
-            type="url"
-            autoComplete="off"
-            disabled={submitting}
-            className="w-full rounded border border-input bg-background px-3 py-2 text-sm placeholder:text-foreground/40 focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-70"
-            placeholder="https://example.com/careers"
-            maxLength={200}
-          />
-          {state?.fieldErrors?.url && (
-            <p className="text-xs text-destructive">{state.fieldErrors.url[0]}</p>
-          )}
-        </div>
-
-        <div className="space-y-2">
-          <label htmlFor="password" className="text-xs font-medium text-foreground/70">
-            Admin password
-          </label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            disabled={submitting}
-            className="w-full rounded border border-input bg-background px-3 py-2 text-sm placeholder:text-foreground/40 focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-70"
-            placeholder="••••••••"
-          />
-          {state?.fieldErrors?.password && (
-            <p className="text-xs text-destructive">{state.fieldErrors.password[0]}</p>
-          )}
-        </div>
-
-        {state && state.status === 'error' && state.message && !state.fieldErrors && (
-          <p className="text-xs text-destructive">{state.message}</p>
-        )}
-        {state && state.status === 'success' && (
-          <p className="text-xs text-green-700 dark:text-green-400">{state.message}</p>
+      <div className="mt-5">
+        <label htmlFor="url" className="text-sm font-medium">
+          Career page address
+        </label>
+        <input
+          id="url"
+          name="url"
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          disabled={submitting}
+          maxLength={200}
+          placeholder="https://example.com/careers"
+          aria-invalid={urlError ? true : undefined}
+          aria-describedby={urlError ? 'url-error' : 'url-hint'}
+          className={inputClass}
+        />
+        {urlError ? (
+          <p id="url-error" role="alert" className="mt-1.5 text-sm text-bad">
+            {urlError}
+          </p>
+        ) : (
+          <p id="url-hint" className="mt-1.5 text-sm text-muted">
+            The page where the company lists its openings.
+          </p>
         )}
       </div>
+
+      <div className="mt-5">
+        <label htmlFor="password" className="text-sm font-medium">
+          Admin password
+        </label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          disabled={submitting}
+          aria-invalid={passwordError ? true : undefined}
+          aria-describedby={passwordError ? 'password-error' : undefined}
+          className={inputClass}
+        />
+        {passwordError ? (
+          <p id="password-error" role="alert" className="mt-1.5 text-sm text-bad">
+            {passwordError}
+          </p>
+        ) : null}
+      </div>
+
+      {formError ? (
+        <p role="alert" className="mt-5 text-sm text-bad">
+          {formError}
+        </p>
+      ) : null}
+      {state && state.status === 'success' ? (
+        <p role="status" className="mt-5 text-sm text-signal">
+          {state.message}
+        </p>
+      ) : null}
 
       <button
         type="submit"
         disabled={submitting}
-        className="inline-flex items-center justify-center rounded-md border border-transparent bg-primary px-4 py-2 text-sm font-medium text-primary-shadow shadow-sm hover:bg-primary/90 disabled:opacity-60 disabled:pointer-events-none transition"
+        className="mt-6 inline-flex w-full items-center justify-center rounded-md bg-signal px-5 py-2.5 text-base font-semibold text-paper hover:opacity-90 disabled:opacity-60 sm:w-auto"
       >
-        {submitting ? 'Adding…' : 'Add site'}
+        {submitting ? 'Adding…' : 'Add page'}
       </button>
     </form>
   );
