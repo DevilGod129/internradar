@@ -1,5 +1,6 @@
 import robotsParser from 'robots-parser';
 import { FetchError } from '@/lib/errors';
+import { isSafePublicUrl } from '@/lib/urlSafety';
 
 export interface FetchPageOptions {
   fetchFn?: typeof fetch;
@@ -107,6 +108,12 @@ export async function fetchPage(
 
   while (true) {
     const parsedUrl = validateHttpUrl(currentUrl);
+    if (!isSafePublicUrl(currentUrl)) {
+      throw new FetchError(
+        'UNSAFE_URL',
+        `Refusing to fetch unsafe URL: ${currentUrl}`
+      );
+    }
     await checkRobotsTxt(fetchFn, parsedUrl, userAgent, timeoutMs);
 
     const controller = new AbortController();

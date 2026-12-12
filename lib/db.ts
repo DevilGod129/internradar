@@ -49,6 +49,17 @@ export interface RunLogEntry {
   message?: string | null;
 }
 
+/** A site joined with its most recent run log (may be null if never run). */
+export interface SiteWithLatestRun extends SiteRow {
+  latestRun: RunLogRow | null;
+}
+
+/** A posting joined with the name/url of its site. */
+export interface PostingWithSite extends PostingRow {
+  siteName: string;
+  siteUrl: string;
+}
+
 export interface Repository {
   getSite(id: string): Promise<SiteRow | null>;
   listActiveSites(): Promise<SiteRow[]>;
@@ -63,6 +74,11 @@ export interface Repository {
   markNotified(postingId: string): Promise<PostingRow | null>;
   listPostings(opts?: { limit?: number }): Promise<PostingRow[]>;
   listUnnotifiedPostings(): Promise<PostingRow[]>;
+
+  /** Sites joined with their latest run log, ordered by created_at asc. */
+  listSitesWithLatestRun(): Promise<SiteWithLatestRun[]>;
+  /** Postings joined with site name/url, newest first_seen_at first. */
+  listPostingsWithSiteNames(opts?: { limit?: number }): Promise<PostingWithSite[]>;
 
   logRun(entry: RunLogEntry): Promise<RunLogRow>;
 }
@@ -190,6 +206,43 @@ export class InMemoryRepository implements Repository {
     };
     this.runLogs.push(row);
     return row;
+  }
+
+  async listSitesWithLatestRun(): Promise<SiteWithLatestRun[]> {
+    const sites = await this.listSites();
+    // Index run logs by site_id, keeping the latest started_at per site.
+    const latestBySite = new Map<string, RunLogRow>();
+    for (const log of this.runLogs) {
+      if (!log.site_id) continue;
+      const current = latestBySite.get(log.site_id);
+      if (
+        !current ||
+        log.started_at > current.started_at ||
+        (log.started_at === current.started_at && log.id > current.id)
+      ) {
+        latestBySite.set(log.site_id, log);
+      }
+    }
+    return sites.map((site) => ({
+      ...site,
+      latestRun: latestBySite.get(site.id) ?? null,
+    }));
+  }
+
+  async listPostingsWithSiteNames(
+    opts?: { limit?: number }
+  ): Promise<PostingWithSite[]> {
+    const postings = await this.listPostings(opts);
+    const result: PostingWithSite[] = [];
+    for (const posting of postings) {
+      const site = await this.getSite(posting.site_id);
+      result.push({
+        ...posting,
+        siteName: site?.name ?? 'Unknown site',
+        siteUrl: site?.url ?? '',
+      });
+    }
+    return result;
   }
 
 

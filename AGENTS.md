@@ -38,6 +38,11 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 <!-- END:nextjs-agent-feedback -->
 
 ## Shell environment
+
 Shell is Windows PowerShell: no `ls -la`, `head`, `grep` or `&&`. Use `Get-ChildItem`, `git ls-files`, and `;` between commands. Quote paths that contain spaces.
 
 Never list or search node_modules, .next or snapshots. Use git ls-files, not recursive listing. Do not explore; read only the files named in the task
+
+<!-- AI Hallucination guardrails -->
+
+Never say a task is complete unless the pasted output of npm test, npx tsc --noEmit, npm run lint and npm run build is fully green. Report failures honestly. Never write files through shell redirection or Set-Content; use the edit tools.

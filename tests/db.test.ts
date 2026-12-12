@@ -155,4 +155,52 @@ describe('InMemoryRepository', () => {
     expect(logEntry.site_id).toBe(site.id);
     expect(logEntry.status).toBe('SUCCESS');
   });
+
+  it('listSitesWithLatestRun returns sites with latest run log', async () => {
+    const repo = new InMemoryRepository();
+    const site1 = await repo.addSite({ name: 'Site One', url: 'https://site1.com' });
+    const site2 = await repo.addSite({ name: 'Site Two', url: 'https://site2.com' });
+
+    // No runs yet
+    let result = await repo.listSitesWithLatestRun();
+    expect(result).toHaveLength(2);
+    expect(result[0].latestRun).toBeNull();
+    expect(result[1].latestRun).toBeNull();
+
+    // Add runs
+    await repo.logRun({ site_id: site1.id, status: 'BASELINE', started_at: '2026-01-01T00:00:00Z' });
+    await repo.logRun({ site_id: site1.id, status: 'CHANGED', started_at: '2026-01-02T00:00:00Z' });
+    await repo.logRun({ site_id: site2.id, status: 'FETCH_ERROR', started_at: '2026-01-01T00:00:00Z' });
+
+    result = await repo.listSitesWithLatestRun();
+    expect(result).toHaveLength(2);
+    expect(result[0].id).toBe(site1.id);
+    expect(result[0].latestRun?.status).toBe('CHANGED');
+    expect(result[1].id).toBe(site2.id);
+    expect(result[1].latestRun?.status).toBe('FETCH_ERROR');
+  });
+
+  it('listPostingsWithSiteNames attaches site name and url', async () => {
+    const repo = new InMemoryRepository();
+    const site = await repo.addSite({ name: 'Test Site', url: 'https://test.com' });
+
+    await repo.insertPostingIfNew(site.id, { title: 'Intern A' });
+
+    const result = await repo.listPostingsWithSiteNames();
+    expect(result).toHaveLength(1);
+    expect(result[0].title).toBe('Intern A');
+    expect(result[0].siteName).toBe('Test Site');
+    expect(result[0].siteUrl).toBe('https://test.com');
+  });
+
+  it('listPostingsWithSiteNames handles missing site', async () => {
+    const repo = new InMemoryRepository();
+    const site = await repo.addSite({ name: 'Test Site', url: 'https://test.com' });
+
+    await repo.insertPostingIfNew(site.id, { title: 'Intern A' });
+
+    const result = await repo.listPostingsWithSiteNames({ limit: 1 });
+    expect(result).toHaveLength(1);
+    expect(result[0].siteName).toBe('Test Site');
+  });
 });

@@ -3,10 +3,12 @@ import {
   dedupeKey,
   NewPosting,
   PostingRow,
+  PostingWithSite,
   Repository,
   RunLogEntry,
   RunLogRow,
   SiteRow,
+  SiteWithLatestRun,
   SnapshotRow,
 } from './db';
 
@@ -214,5 +216,57 @@ export class SupabaseRepository implements Repository {
 
     if (error) throw error;
     return data;
+  }
+
+  async listSitesWithLatestRun(): Promise<SiteWithLatestRun[]> {
+    const { data, error } = await this.client
+      .from('sites')
+      .select('*, run_log(*)')
+      .order('created_at', { ascending: true });
+
+    if (error) throw error;
+    const sites = (data ?? []) as Array<SiteRow & { run_log: RunLogRow[] }>;
+
+    return sites.map((site) => {
+      const logs = site.run_log ?? [];
+      const latest = logs.reduce<RunLogRow | null>((best, log) => {
+        if (!best) return log;
+        if (log.started_at > best.started_at) return log;
+        if (log.started_at === best.started_at && log.id > best.id) return log;
+        return best;
+      }, null);
+      return {
+        ...site,
+        latestRun: latest ?? null,
+      };
+    });
+  }
+
+  async listPostingsWithSiteNames(
+    opts?: { limit?: number }
+  ): Promise<PostingWithSite[]> {
+    let query = this.client
+      .from('postings')
+      .select('*, sites(name, url)')
+      .order('first_seen_at', { ascending: false });
+
+    if (opts?.limit !== undefined) {
+      query = query.limit(opts.limit);
+    }
+
+    const { data, error } = await query;
+    if (error) throw error;
+    const rows = (data ?? []) as Array<
+      PostingRow & { sites: { name: string; url: string } | null }
+    >;
+
+    return rows.map((row) => {
+      const { sites, ...postingRow } = row;
+      return {
+        ...postingRow,
+        siteName: sites?.name ?? 'Unknown site',
+        siteUrl: sites?.url ?? '',
+      };
+    });
   }
 }

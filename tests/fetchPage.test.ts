@@ -284,4 +284,38 @@ describe('fetchPage', () => {
     expect(caught?.code).toBe('NETWORK_ERROR');
     expect(caught?.message).toContain('ECONNREFUSED');
   });
+
+  it('rejects localhost with UNSAFE_URL before any fetch', async () => {
+    const mockFetch = vi.fn();
+    await expectErrorCode(
+      fetchPage('http://localhost/', { fetchFn: mockFetch as unknown as typeof fetch }),
+      'UNSAFE_URL'
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects 127.0.0.1 with UNSAFE_URL before any fetch', async () => {
+    const mockFetch = vi.fn();
+    await expectErrorCode(
+      fetchPage('http://127.0.0.1/', { fetchFn: mockFetch as unknown as typeof fetch }),
+      'UNSAFE_URL'
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects redirect hop into localhost with UNSAFE_URL', async () => {
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL) => {
+      const u = url.toString();
+      if (u.endsWith('/robots.txt')) return new Response('', { status: 404 });
+      if (u === 'https://example.com/start') {
+        return new Response(null, { status: 302, headers: { location: 'http://localhost/blocked' } });
+      }
+      return new Response(syntheticHtml, { status: 200, headers: { 'content-type': 'text/html' } });
+    });
+
+    await expectErrorCode(
+      fetchPage('https://example.com/start', { fetchFn: mockFetch as unknown as typeof fetch }),
+      'UNSAFE_URL'
+    );
+  });
 });

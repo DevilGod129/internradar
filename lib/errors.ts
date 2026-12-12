@@ -6,7 +6,8 @@ export type FetchErrorCode =
   | 'NOT_HTML'
   | 'TOO_LARGE'
   | 'TOO_MANY_REDIRECTS'
-  | 'NETWORK_ERROR';
+  | 'NETWORK_ERROR'
+  | 'UNSAFE_URL';
 
 export class FetchError extends Error {
   public readonly code: FetchErrorCode;
