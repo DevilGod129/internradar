@@ -1,7 +1,7 @@
 # HANDOFF — internradar
 
 ## Status
-T001–T006 done. Next: T007 (Discord webhook notifier).
+T001–T007 done. Next: T008 (GitHub Actions cron + secrets).
 
 ## Done
 - T001 scaffold: Next.js 16, TS strict, Tailwind, vitest, .env.example, .gitignore, .clineignore.
@@ -10,6 +10,7 @@ T001–T006 done. Next: T007 (Discord webhook notifier).
 - T004 lib/deadline.ts (isExpired, shouldAlert), lib/classify.ts (Gemini REST + zod, retry once on bad JSON, typed ModelError).
 - T005 supabase/migrations/001_init.sql, lib/db.ts, lib/db.supabase.ts, scripts/db-smoke.ts, tests/db.test.ts.
 - T006 lib/notify.ts, lib/runCheck.ts, scripts/run-check.ts, scripts/seed-sites.ts, data/sites.json, tests/runCheck.test.ts.
+- T007 lib/discord.ts (DiscordNotifier), lib/errors.ts (NotifyError + NETWORK_ERROR), lib/fetchPage.ts (NETWORK_ERROR wrapping), scripts/run-check.ts (DiscordNotifier selection), scripts/test-discord.ts, tests/discord.test.ts, tests/fetchPage.test.ts.
 - eval/: labels.json + examples (26 examples; 8 synthetic positives, real negatives).
 - Live smoke test: classifier works against the real API (scripts/try-classify.ts).
 
@@ -34,4 +35,4 @@ npx tsx --env-file=.env.local scripts/db-smoke.ts
 GEMINI_API_KEY (separate from Cline's), GEMINI_MODEL (a model tested in AI Studio), SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (server-only), DISCORD_WEBHOOK_URL, ADMIN_PASSWORD
 
 ## Next step
-T006 per docs/TASKS.md.
+T008 per docs/TASKS.md.

@@ -86,7 +86,8 @@ async function checkRobotsTxt(
     if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
       throw new FetchError('TIMEOUT', `robots.txt request timed out after ${timeoutMs}ms`);
     }
-    throw err;
+    const underlying = ((err as { cause?: { code?: unknown; message?: unknown } })?.cause ?? err) as { code?: unknown; message?: unknown };
+    throw new FetchError('NETWORK_ERROR', `${underlying.code ?? ''} ${underlying.message ?? String(err)}`.trim());
   } finally {
     clearTimeout(timer);
   }
@@ -208,7 +209,8 @@ export async function fetchPage(
       if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
         throw new FetchError('TIMEOUT', `Request timed out after ${timeoutMs}ms`);
       }
-      throw err;
+      const underlying = ((err as { cause?: { code?: unknown; message?: unknown } })?.cause ?? err) as { code?: unknown; message?: unknown };
+      throw new FetchError('NETWORK_ERROR', `${underlying.code ?? ''} ${underlying.message ?? String(err)}`.trim());
     } finally {
       clearTimeout(timer);
     }

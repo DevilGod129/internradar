@@ -6,6 +6,7 @@ import { InMemoryRepository, Repository } from '../lib/db';
 import { SupabaseRepository } from '../lib/db.supabase';
 import { fetchPage } from '../lib/fetchPage';
 import { ConsoleNotifier } from '../lib/notify';
+import { DiscordNotifier } from '../lib/discord';
 import { runCheck } from '../lib/runCheck';
 
 const dryRunSiteSchema = z.array(
@@ -138,7 +139,10 @@ async function main() {
     repo = new SupabaseRepository();
   }
 
-  const notifier = new ConsoleNotifier();
+  const notifier =
+    process.env.DISCORD_WEBHOOK_URL && !flags.dryRun
+      ? new DiscordNotifier(process.env.DISCORD_WEBHOOK_URL)
+      : new ConsoleNotifier();
 
   const summary = await runCheck({
     repo,

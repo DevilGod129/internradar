@@ -263,4 +263,25 @@ describe('fetchPage', () => {
     expect(robotsCancelCalled).toBe(true);
     expect(redirectCancelCalled).toBe(true);
   });
+
+  it('wraps page-fetch connection failures as FetchError NETWORK_ERROR including the cause code', async () => {
+    const underlying = new Error('connect ECONNREFUSED 127.0.0.1:443') as Error & { code?: string };
+    underlying.code = 'ECONNREFUSED';
+    const mockFetch = vi.fn().mockImplementation(async (url: string | URL) => {
+      if (url.toString().endsWith('/robots.txt')) return new Response('', { status: 404 });
+      throw Object.assign(new TypeError('fetch failed'), { cause: underlying });
+    });
+
+    let caught: FetchError | null = null;
+    try {
+      await fetchPage('https://example.com/careers', {
+        fetchFn: mockFetch as unknown as typeof fetch,
+      });
+    } catch (err) {
+      caught = err as FetchError;
+    }
+    expect(caught).not.toBeNull();
+    expect(caught?.code).toBe('NETWORK_ERROR');
+    expect(caught?.message).toContain('ECONNREFUSED');
+  });
 });
