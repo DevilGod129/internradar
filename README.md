@@ -1,6 +1,6 @@
 # internradar
 
-Detect new internship postings on Nepali company career pages and send real-time alerts via Telegram.
+Detect new internship postings on Nepali company career pages and send real-time alerts via Discord.
 
 ## Tech Stack
 - **Framework**: Next.js 16 (App Router)
@@ -8,7 +8,7 @@ Detect new internship postings on Nepali company career pages and send real-time
 - **Styling**: Tailwind CSS v4
 - **Database**: Supabase
 - **AI Classification**: Google Gemini
-- **Notifications**: Telegram Bot API
+- **Notifications**: Discord Webhook
 - **Testing**: Vitest
 
 ## Getting Started

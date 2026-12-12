@@ -1,7 +1,7 @@
 # HANDOFF — internradar
 
 ## Status
-T001–T005 done and committed. Next: T006 (runCheck script).
+T001–T006 done. Next: T007 (Discord webhook notifier).
 
 ## Done
 - T001 scaffold: Next.js 16, TS strict, Tailwind, vitest, .env.example, .gitignore, .clineignore.
@@ -9,6 +9,7 @@ T001–T005 done and committed. Next: T006 (runCheck script).
 - T003 lib/diff.ts: hashText, diffAdded (baseline on first run).
 - T004 lib/deadline.ts (isExpired, shouldAlert), lib/classify.ts (Gemini REST + zod, retry once on bad JSON, typed ModelError).
 - T005 supabase/migrations/001_init.sql, lib/db.ts, lib/db.supabase.ts, scripts/db-smoke.ts, tests/db.test.ts.
+- T006 lib/notify.ts, lib/runCheck.ts, scripts/run-check.ts, scripts/seed-sites.ts, data/sites.json, tests/runCheck.test.ts.
 - eval/: labels.json + examples (26 examples; 8 synthetic positives, real negatives).
 - Live smoke test: classifier works against the real API (scripts/try-classify.ts).
 
@@ -22,7 +23,7 @@ T001–T005 done and committed. Next: T006 (runCheck script).
 - Classify only when the hash changed and there are added lines.
 - First run per site = baseline, no alerts.
 - On MODEL_RATE_LIMITED stop all model calls for the run; on other errors log and continue with the next site.
-- Insert posting, then Telegram, then markNotified; unsent alerts are retried next run.
+- Insert posting, then Discord webhook, then markNotified; unsent alerts are retried next run.
 
 ## Commands
 npm test; npx tsc --noEmit; npm run lint
@@ -30,7 +31,7 @@ npx tsx --env-file=.env.local scripts/try-classify.ts
 npx tsx --env-file=.env.local scripts/db-smoke.ts
 
 ## Env
-GEMINI_API_KEY (separate from Cline's), GEMINI_MODEL (a model tested in AI Studio), SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (server-only), TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, ADMIN_PASSWORD
+GEMINI_API_KEY (separate from Cline's), GEMINI_MODEL (a model tested in AI Studio), SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (server-only), DISCORD_WEBHOOK_URL, ADMIN_PASSWORD
 
 ## Next step
 T006 per docs/TASKS.md.

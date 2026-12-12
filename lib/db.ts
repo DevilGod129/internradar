@@ -191,4 +191,25 @@ export class InMemoryRepository implements Repository {
     this.runLogs.push(row);
     return row;
   }
+
+
+  serialize(): string {
+    return JSON.stringify({
+      sites: Array.from(this.sites.entries()),
+      snapshots: Array.from(this.snapshots.entries()),
+      postings: Array.from(this.postings.entries()),
+      runLogs: this.runLogs,
+    });
+  }
+
+  static deserialize(json: string): InMemoryRepository {
+    const repo = new InMemoryRepository();
+    const data = JSON.parse(json);
+    if (data.sites) repo.sites = new Map(data.sites);
+    if (data.snapshots) repo.snapshots = new Map(data.snapshots);
+    if (data.postings) repo.postings = new Map(data.postings);
+    if (data.runLogs) repo.runLogs = data.runLogs;
+    return repo;
+  }
+
 }
