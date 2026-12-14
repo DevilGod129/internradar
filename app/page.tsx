@@ -10,6 +10,12 @@ const TZ = "Asia/Kathmandu";
 type Tone = "ok" | "warn" | "bad" | "idle";
 
 const STATUS: Record<string, { tone: Tone; label: string }> = {
+  NO_INTERN_SIGNAL: { tone: "ok", label: "No internship wording" },
+  BACKFILL: { tone: "ok", label: "Re-checked saved text" },
+  SKIPPED_BUDGET: {
+    tone: "warn",
+    label: "Waiting for next check (classifier budget)",
+  },
   BASELINE: { tone: "ok", label: "Starting point saved" },
   UNCHANGED: { tone: "ok", label: "No changes" },
   CHANGED: { tone: "ok", label: "Page changed" },
