@@ -245,7 +245,6 @@ export class InMemoryRepository implements Repository {
     return result;
   }
 
-
   serialize(): string {
     return JSON.stringify({
       sites: Array.from(this.sites.entries()),
@@ -264,5 +263,98 @@ export class InMemoryRepository implements Repository {
     if (data.runLogs) repo.runLogs = data.runLogs;
     return repo;
   }
+}
 
+export class DryRunRepository implements Repository {
+  constructor(private inner: Repository) {}
+
+  getSite(id: string): Promise<SiteRow | null> {
+    return this.inner.getSite(id);
+  }
+
+  listActiveSites(): Promise<SiteRow[]> {
+    return this.inner.listActiveSites();
+  }
+
+  listSites(): Promise<SiteRow[]> {
+    return this.inner.listSites();
+  }
+
+  addSite(site: { name: string; url: string }): Promise<SiteRow> {
+    return Promise.resolve({
+      id: randomUUID(),
+      name: site.name,
+      url: site.url,
+      active: true,
+      created_at: new Date().toISOString(),
+    });
+  }
+
+  setSiteActive(id: string, active: boolean): Promise<SiteRow | null> {
+    return this.inner.getSite(id).then((s) => (s ? { ...s, active } : null));
+  }
+
+  getSnapshot(siteId: string): Promise<SnapshotRow | null> {
+    return this.inner.getSnapshot(siteId);
+  }
+
+  upsertSnapshot(siteId: string, hash: string, text: string): Promise<SnapshotRow> {
+    return Promise.resolve({
+      site_id: siteId,
+      hash,
+      text,
+      fetched_at: new Date().toISOString(),
+    });
+  }
+
+  insertPostingIfNew(
+    siteId: string,
+    posting: NewPosting
+  ): Promise<{ inserted: boolean; posting: PostingRow }> {
+    const title = (posting.title ?? '').normalize('NFKC').trim() || 'Untitled internship';
+    const key = dedupeKey(posting);
+    const row: PostingRow = {
+      id: randomUUID(),
+      site_id: siteId,
+      title,
+      deadline_text: posting.deadline_text ?? null,
+      apply_url: posting.apply_url ?? null,
+      dedupe_key: key,
+      first_seen_at: new Date().toISOString(),
+      notified_at: null,
+    };
+    return Promise.resolve({ inserted: true, posting: row });
+  }
+
+  markNotified(_postingId: string): Promise<PostingRow | null> {
+    void _postingId;
+    return Promise.resolve(null);
+  }
+
+  listPostings(opts?: { limit?: number }): Promise<PostingRow[]> {
+    return this.inner.listPostings(opts);
+  }
+
+  listUnnotifiedPostings(): Promise<PostingRow[]> {
+    return this.inner.listUnnotifiedPostings();
+  }
+
+  listSitesWithLatestRun(): Promise<SiteWithLatestRun[]> {
+    return this.inner.listSitesWithLatestRun();
+  }
+
+  listPostingsWithSiteNames(opts?: { limit?: number }): Promise<PostingWithSite[]> {
+    return this.inner.listPostingsWithSiteNames(opts);
+  }
+
+  logRun(entry: RunLogEntry): Promise<RunLogRow> {
+    return Promise.resolve({
+      id: randomUUID(),
+      site_id: entry.site_id,
+      started_at: entry.started_at ?? new Date().toISOString(),
+      status: entry.status,
+      error_code: entry.error_code ?? null,
+      message: entry.message ?? null,
+    });
+  }
 }

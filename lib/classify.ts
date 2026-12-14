@@ -90,7 +90,7 @@ export async function classifyPosting(
   }
 
   const fetchFn = options.fetchFn || fetch;
-  const timeoutMs = options.timeoutMs ?? 20000;
+  const timeoutMs = options.timeoutMs ?? 30000;
 
   // Truncate to 8000 characters at a line boundary
   let textToAnalyze = addedText;

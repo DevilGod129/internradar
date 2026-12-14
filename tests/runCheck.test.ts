@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ClassifyResult } from '../lib/classify';
-import { InMemoryRepository } from '../lib/db';
+import { InMemoryRepository, DryRunRepository } from '../lib/db';
 import { hashText } from '../lib/diff';
 import { FetchError, ModelError } from '../lib/errors';
 import { FetchPageResult } from '../lib/fetchPage';
 import { NotificationPayload, Notifier } from '../lib/notify';
-import { runCheck, exitCodeFor } from '../lib/runCheck';
+import { runCheck, exitCodeFor, runBackfill } from '../lib/runCheck';
 
 function makeFakeFetch(pages: Record<string, string | Error>) {
   return vi.fn(async (url: string): Promise<FetchPageResult> => {
@@ -535,7 +535,7 @@ describe('runCheck', () => {
     await repo.upsertSnapshot(site.id, hashText('Base'), 'Base');
 
     const fetchPage = makeFakeFetch({
-      [site.url]: '<html><body><p>Base</p><p>Massive update</p></body></html>',
+      [site.url]: '<html><body><p>Base</p><p>Massive update Intern</p></body></html>',
     });
     const classify = vi.fn(async (): Promise<ClassifyResult> => ({
       postings: [
@@ -570,7 +570,7 @@ describe('runCheck', () => {
     await repo.upsertSnapshot(site.id, hashText('Base'), 'Base');
 
     const fetchPage = makeFakeFetch({
-      [site.url]: '<html><body><p>Base</p><p>Senior Software Engineer</p></body></html>',
+      [site.url]: '<html><body><p>Base</p><p>Senior Software Engineer Intern</p></body></html>',
     });
     const classify = vi.fn(async (): Promise<ClassifyResult> => ({
       postings: [
@@ -748,13 +748,381 @@ describe('runCheck', () => {
       classify,
       notifier,
       today,
-      transformText: (siteName, text) => `${text}\nLine 2\nLine 3`,
+      transformText: (siteName, text) => `${text}\nIntern Line 2\nLine 3`,
       sleep: async () => {},
       log: () => {},
     });
 
     expect(classify).toHaveBeenCalledTimes(1);
-    expect(classify).toHaveBeenCalledWith('Line 2\nLine 3');
+    expect(classify).toHaveBeenCalledWith('Intern Line 2\nLine 3');
+  });
+
+  it('baseline with intern wording classifies context, stores, notifies, and saves snapshot', async () => {
+    const repo = new InMemoryRepository();
+    const site = await repo.addSite({ name: 'Acme', url: 'https://acme.test/careers' });
+
+    const fetchPage = makeFakeFetch({
+      [site.url]:
+        '<html><body><p>Welcome to Acme Careers</p><p>Software Intern - Apply now</p></body></html>',
+    });
+    const classify = vi.fn(async (): Promise<ClassifyResult> => ({
+      postings: [
+        { isInternship: true, title: 'Software Intern', deadlineText: null, applyUrl: null },
+      ],
+      truncated: false,
+    }));
+    const { notifier, sent } = makeFakeNotifier();
+
+    const summary = await runCheck({
+      repo,
+      fetchPage,
+      classify,
+      notifier,
+      today,
+      sleep: async () => {},
+      log: () => {},
+    });
+
+    expect(summary.baseline).toBe(1);
+    expect(summary.postingsInserted).toBe(1);
+    expect(summary.notificationsSent).toBe(1);
+    expect(classify).toHaveBeenCalledTimes(1);
+    expect(classify).toHaveBeenCalledWith(expect.stringContaining('Software Intern - Apply now'));
+    expect(sent).toHaveLength(1);
+
+    const postings = await repo.listPostings();
+    expect(postings).toHaveLength(1);
+    expect(postings[0].title).toBe('Software Intern');
+    expect(postings[0].notified_at).not.toBeNull();
+
+    const snap = await repo.getSnapshot(site.id);
+    expect(snap?.text).toContain('Software Intern');
+  });
+
+  it('baseline without intern wording makes no model call and saves the snapshot', async () => {
+    const repo = new InMemoryRepository();
+    const site = await repo.addSite({ name: 'Acme', url: 'https://acme.test/careers' });
+
+    const fetchPage = makeFakeFetch({
+      [site.url]: '<html><body><p>Welcome to Acme Careers</p></body></html>',
+    });
+    const classify = vi.fn(async (): Promise<ClassifyResult> => ({
+      postings: [],
+      truncated: false,
+    }));
+    const { notifier, sendSpy } = makeFakeNotifier();
+
+    const summary = await runCheck({
+      repo,
+      fetchPage,
+      classify,
+      notifier,
+      today,
+      sleep: async () => {},
+      log: () => {},
+    });
+
+    expect(summary.baseline).toBe(1);
+    expect(classify).not.toHaveBeenCalled();
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    const snap = await repo.getSnapshot(site.id);
+    expect(snap).not.toBeNull();
+    expect(snap?.text).toBe('Welcome to Acme Careers');
+  });
+
+  it('baseline classification failure after retry leaves the snapshot unsaved', async () => {
+    const repo = new InMemoryRepository();
+    const site = await repo.addSite({ name: 'Acme', url: 'https://acme.test/careers' });
+    const logSpy = vi.spyOn(repo, 'logRun');
+
+    const fetchPage = makeFakeFetch({
+      [site.url]: '<html><body><p>Welcome</p><p>New Intern Role</p></body></html>',
+    });
+    const classify = vi.fn(async () => {
+      throw new ModelError('MODEL_INVALID_OUTPUT', 'Bad schema');
+    });
+    const { notifier, sendSpy } = makeFakeNotifier();
+
+    const summary = await runCheck({
+      repo,
+      fetchPage,
+      classify,
+      notifier,
+      today,
+      sleep: async () => {},
+      log: () => {},
+    });
+
+    expect(summary.errors).toBe(1);
+    expect(classify).toHaveBeenCalledTimes(1);
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    const snap = await repo.getSnapshot(site.id);
+    expect(snap).toBeNull();
+
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        site_id: site.id,
+        status: 'MODEL_ERROR',
+        error_code: 'MODEL_INVALID_OUTPUT',
+      })
+    );
+  });
+
+  it('baseline notifications are capped at 5 with one summary notification', async () => {
+    const repo = new InMemoryRepository();
+    const site = await repo.addSite({ name: 'Acme', url: 'https://acme.test/careers' });
+    const logs: string[] = [];
+
+    const bodies = Array.from({ length: 7 }, (_, i) => `<p>Intern ${i}</p>`).join('');
+    const fetchPage = makeFakeFetch({
+      [site.url]: `<html><body><p>Welcome</p>${bodies}</body></html>`,
+    });
+    const classify = vi.fn(async (): Promise<ClassifyResult> => ({
+      postings: Array.from({ length: 7 }, (_, i) => ({
+        isInternship: true,
+        title: `Intern ${i}`,
+        deadlineText: null,
+        applyUrl: null,
+      })),
+      truncated: false,
+    }));
+    const { notifier, sent } = makeFakeNotifier();
+
+    const summary = await runCheck({
+      repo,
+      fetchPage,
+      classify,
+      notifier,
+      today,
+      sleep: async () => {},
+      log: (m) => logs.push(m),
+    });
+
+    expect(summary.postingsInserted).toBe(7);
+    expect(summary.notificationsSent).toBe(6);
+    expect(sent).toHaveLength(6);
+    expect(sent[5].title).toBe('2 more internships found');
+    expect(sent[5].pageUrl).toBe(site.url);
+    expect(sent[5].applyUrl).toBeNull();
+
+    const postings = await repo.listPostings();
+    expect(postings).toHaveLength(7);
+    expect(postings.every((p) => p.notified_at !== null)).toBe(true);
+    expect(logs.some((l) => l.includes('capped notifications'))).toBe(true);
+  });
+
+  it('changed page without intern wording makes no model call, saves snapshot, logs NO_INTERN_SIGNAL', async () => {
+    const repo = new InMemoryRepository();
+    const site = await repo.addSite({ name: 'Acme', url: 'https://acme.test/careers' });
+    await repo.upsertSnapshot(site.id, hashText('Base'), 'Base');
+    const logSpy = vi.spyOn(repo, 'logRun');
+
+    const fetchPage = makeFakeFetch({
+      [site.url]: '<html><body><p>Base</p><p>Just a regular update</p></body></html>',
+    });
+    const classify = vi.fn(async (): Promise<ClassifyResult> => ({
+      postings: [],
+      truncated: false,
+    }));
+    const { notifier, sendSpy } = makeFakeNotifier();
+
+    const summary = await runCheck({
+      repo,
+      fetchPage,
+      classify,
+      notifier,
+      today,
+      sleep: async () => {},
+      log: () => {},
+    });
+
+    expect(summary.noInternSignal).toBe(1);
+    expect(summary.changed).toBe(0);
+    expect(classify).not.toHaveBeenCalled();
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    const snap = await repo.getSnapshot(site.id);
+    expect(snap?.text).toContain('Just a regular update');
+
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ site_id: site.id, status: 'NO_INTERN_SIGNAL' })
+    );
+  });
+
+  it('changed page with intern wording behaves as before', async () => {
+    const repo = new InMemoryRepository();
+    const site = await repo.addSite({ name: 'Leapfrog', url: 'https://leapfrog.test/careers' });
+    await repo.upsertSnapshot(site.id, hashText('About us'), 'About us');
+
+    const fetchPage = makeFakeFetch({
+      [site.url]:
+        '<html><body><p>About us</p><p>Backend Intern - Apply by 2026-07-01</p></body></html>',
+    });
+    const classify = vi.fn(async (): Promise<ClassifyResult> => ({
+      postings: [
+        {
+          isInternship: true,
+          title: 'Backend Intern',
+          deadlineText: '2026-07-01',
+          applyUrl: 'https://leapfrog.test/apply/backend',
+        },
+      ],
+      truncated: false,
+    }));
+    const { notifier, sent } = makeFakeNotifier();
+
+    const summary = await runCheck({
+      repo,
+      fetchPage,
+      classify,
+      notifier,
+      today,
+      sleep: async () => {},
+      log: () => {},
+    });
+
+    expect(summary.changed).toBe(1);
+    expect(summary.postingsInserted).toBe(1);
+    expect(summary.notificationsSent).toBe(1);
+    expect(classify).toHaveBeenCalledTimes(1);
+    expect(classify).toHaveBeenCalledWith('Backend Intern - Apply by 2026-07-01');
+
+    const snap = await repo.getSnapshot(site.id);
+    expect(snap?.text).toContain('Backend Intern');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('model budget skips classification and leaves snapshot unsaved, keeping no-model-call sites', async () => {
+    const repo = new InMemoryRepository();
+    const spender = await repo.addSite({ name: 'Spender', url: 'https://s.test/careers' });
+    const budgetSite = await repo.addSite({ name: 'Budget', url: 'https://b.test/careers' });
+    const noSignalSite = await repo.addSite({ name: 'NoSignal', url: 'https://n.test/careers' });
+    await repo.upsertSnapshot(spender.id, hashText('Base'), 'Base');
+    await repo.upsertSnapshot(noSignalSite.id, hashText('Base'), 'Base');
+
+    const fetchPage = makeFakeFetch({
+      [spender.url]: '<html><body><p>Base</p><p>Intern Role</p></body></html>',
+      [budgetSite.url]: '<html><body><p>Welcome</p><p>Intern Role</p></body></html>',
+      [noSignalSite.url]: '<html><body><p>Base</p><p>Regular update</p></body></html>',
+    });
+    const classify = vi.fn(async (): Promise<ClassifyResult> => ({
+      postings: [{ isInternship: true, title: 'Intern Role', deadlineText: null, applyUrl: null }],
+      truncated: false,
+    }));
+    const logSpy = vi.spyOn(repo, 'logRun');
+
+    const summary = await runCheck({
+      repo,
+      fetchPage,
+      classify,
+      notifier: makeFakeNotifier().notifier,
+      today,
+      maxModelCalls: 1,
+      sleep: async () => {},
+      log: () => {},
+    });
+
+    expect(classify).toHaveBeenCalledTimes(1);
+    expect(summary.modelCalls).toBe(1);
+    expect(summary.skippedBudget).toBe(1);
+    expect(await repo.getSnapshot(budgetSite.id)).toBeNull();
+
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ site_id: budgetSite.id, status: 'SKIPPED_BUDGET' })
+    );
+
+    expect(summary.noInternSignal).toBe(1);
+    expect((await repo.getSnapshot(noSignalSite.id))?.text).toBe('Base\nRegular update');
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ site_id: noSignalSite.id, status: 'NO_INTERN_SIGNAL' })
+    );
+  });
+
+  it('runBackfill classifies stored snapshots without fetching and without changing snapshots', async () => {
+    const repo = new InMemoryRepository();
+    const site = await repo.addSite({ name: 'Acme', url: 'https://acme.test/careers' });
+    const originalText = 'Welcome Intern Role';
+    await repo.upsertSnapshot(site.id, hashText(originalText), originalText);
+
+    const fetchPage = vi.fn(async (): Promise<FetchPageResult> => {
+      throw new Error('fetch must not be called');
+    });
+    const classify = vi.fn(async (): Promise<ClassifyResult> => ({
+      postings: [{ isInternship: true, title: 'Intern Role', deadlineText: null, applyUrl: null }],
+      truncated: false,
+    }));
+    const { notifier, sent } = makeFakeNotifier();
+    const logs: string[] = [];
+
+    const summary = await runBackfill({
+      repo,
+      classify,
+      notifier,
+      today,
+      sleep: async () => {},
+      log: (m) => logs.push(m),
+    });
+
+    expect(fetchPage).not.toHaveBeenCalled();
+    expect(classify).toHaveBeenCalledTimes(1);
+    expect(summary.sitesWithSnapshot).toBe(1);
+    expect(summary.classified).toBe(1);
+    expect(summary.postingsInserted).toBe(1);
+    expect(sent).toHaveLength(1);
+
+    const snap = await repo.getSnapshot(site.id);
+    expect(snap?.text).toBe(originalText);
+    expect(logs.some((l) => l.toLowerCase().includes('backfill'))).toBe(true);
+  });
+
+  it('runBackfill respects --quiet (stores without notifying)', async () => {
+    const repo = new InMemoryRepository();
+    const site = await repo.addSite({ name: 'Acme', url: 'https://acme.test/careers' });
+    await repo.upsertSnapshot(site.id, hashText('Welcome Intern Role'), 'Welcome Intern Role');
+
+    const classify = vi.fn(async (): Promise<ClassifyResult> => ({
+      postings: [{ isInternship: true, title: 'Intern Role', deadlineText: null, applyUrl: null }],
+      truncated: false,
+    }));
+    const { notifier, sendSpy } = makeFakeNotifier();
+
+    const summary = await runBackfill({
+      repo,
+      classify,
+      notifier,
+      today,
+      quiet: true,
+      log: () => {},
+    });
+
+    expect(summary.postingsInserted).toBe(1);
+    expect(sendSpy).not.toHaveBeenCalled();
+    const postings = await repo.listPostings();
+    expect(postings[0].notified_at).not.toBeNull();
+  });
+
+  it('DryRunRepository delegates reads and makes writes a no-op', async () => {
+    const inner = new InMemoryRepository();
+    const site = await inner.addSite({ name: 'Acme', url: 'https://acme.test/careers' });
+    const repo = new DryRunRepository(inner);
+
+    const sites = await repo.listActiveSites();
+    expect(sites).toHaveLength(1);
+
+    const snap = await repo.getSnapshot(site.id);
+    expect(snap).toBeNull();
+
+    const inserted = await repo.insertPostingIfNew(site.id, {
+      title: 'Intern Role',
+      deadline_text: null,
+      apply_url: null,
+    });
+    expect(inserted.inserted).toBe(true);
+
+    expect(await inner.listPostings()).toHaveLength(0);
+    expect(await inner.getSnapshot(site.id)).toBeNull();
   });
 
 });
@@ -766,12 +1134,15 @@ describe('exitCodeFor', () => {
     unchanged: 0,
     changed: 0,
     removalsOnly: 0,
+    noInternSignal: 0,
     errors: 0,
     skippedRateLimit: 0,
+    skippedBudget: 0,
     postingsInserted: 0,
     notificationsSent: 0,
     retriedNotifications: 0,
     rateLimited: false,
+    modelCalls: 0,
   };
 
   it('returns 2 when every checked site failed', () => {

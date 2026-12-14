@@ -21,6 +21,7 @@ interface CliFlags {
   limit?: number;
   only?: string;
   injectFile?: string;
+  maxCalls?: number;
 }
 
 function parseFlags(argv: string[]): CliFlags {
@@ -66,6 +67,18 @@ function parseFlags(argv: string[]): CliFlags {
         throw new Error('Missing value for --inject');
       }
       flags.injectFile = val;
+    } else if (arg === '--max-calls') {
+      const next = argv[++i];
+      if (!next || !/^\d+$/.test(next)) {
+        throw new Error('Invalid --max-calls value; expected a non-negative integer');
+      }
+      flags.maxCalls = parseInt(next, 10);
+    } else if (arg.startsWith('--max-calls=')) {
+      const val = arg.slice('--max-calls='.length);
+      if (!/^\d+$/.test(val)) {
+        throw new Error('Invalid --max-calls value; expected a non-negative integer');
+      }
+      flags.maxCalls = parseInt(val, 10);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -119,6 +132,8 @@ function writeStepSummary(summary: RunCheckSummary): void {
     ['Errors', summary.errors],
     ['Postings inserted', summary.postingsInserted],
     ['Notifications sent', summary.notificationsSent],
+    ['No intern signal', summary.noInternSignal],
+    ['Skipped budget', summary.skippedBudget],
   ]
     .map(([name, value]) => `| ${name} | ${value} |`)
     .join('\n');
@@ -174,6 +189,11 @@ async function main() {
     notifier,
     limit: flags.limit,
     only: flags.only,
+    maxModelCalls: flags.maxCalls !== undefined
+      ? flags.maxCalls
+      : process.env.MAX_MODEL_CALLS !== undefined
+        ? parseInt(process.env.MAX_MODEL_CALLS, 10)
+        : undefined,
     transformText: flags.injectFile
       ? (siteName, text) => {
           if (baselineExistedBeforeRun.has(siteName)) {
