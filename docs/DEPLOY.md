@@ -8,12 +8,14 @@ sites are checked without a developer machine.
 Add these in **GitHub → Settings → Secrets and variables → Actions**.
 
 **Repository secrets** (values are encrypted; never shown in logs):
+
 - `GEMINI_API_KEY` — Gemini API key (use a key separate from Cline's)
 - `SUPABASE_URL` — Supabase project URL
 - `SUPABASE_SERVICE_ROLE_KEY` — Supabase service role key (server-only)
 - `DISCORD_WEBHOOK_URL` — Discord incoming webhook URL
 
 **Repository variable:**
+
 - `GEMINI_MODEL` — a model you tested in AI Studio (e.g. `gemini-2.5-flash`)
 
 Use **repository secrets/variables**, not environment secrets. Nothing is echoed
@@ -43,3 +45,7 @@ commit) to resume it.
 
 The `npm ci` step never sees the secrets — they are only injected into the
 `npx tsx scripts/run-check.ts` step via `env:`. No `.env.local` is read.
+
+## Supabase rules:
+
+Run supabase/migrations/001_init.sql, then 002_grants.sql, in the Supabase SQL editor.
