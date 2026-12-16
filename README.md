@@ -4,6 +4,12 @@ InternRadar watches Nepali company career pages for newly added internship listi
 
 The first successful check for a career page establishes a baseline and does not send notifications. Later checks report only newly detected listings.
 
+## Live Deployment
+
+The deployed dashboard is available at [https://internradar-mu.vercel.app](https://internradar-mu.vercel.app).
+
+The public dashboard shows open postings, closed postings, watched career pages, and their latest check status. The admin form is available at [https://internradar-mu.vercel.app/admin](https://internradar-mu.vercel.app/admin).
+
 ## Features
 
 - Scheduled checks every six hours through GitHub Actions
@@ -128,6 +134,18 @@ npm run dev
 ```
 
 Open `http://localhost:3000`. Use `/admin` to add pages; the page and all dashboard data are served by server-side Supabase access.
+
+## Vercel Deployment
+
+The dashboard and admin UI can be deployed to Vercel. Configure these project environment variables in **Vercel → Project → Settings → Environment Variables**:
+
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `ADMIN_PASSWORD`
+
+Deploy the repository from Vercel using the Next.js framework preset. The Supabase service role key must remain server-only. Do not add it to browser code or a `NEXT_PUBLIC_` variable.
+
+The dashboard reads data at request time and does not require a GitHub secret or Gemini credential to render. Scheduled page checks and Discord alerts are handled separately by the GitHub Actions workflow below.
 
 ## Scheduled Checks
 
