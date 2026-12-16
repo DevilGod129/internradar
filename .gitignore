@@ -45,3 +45,7 @@ next-env.d.ts
 snapshots/
 .dry-run-state.json
 
+#evals results: 
+eval/results.json
+
+*.tsbuildinfo

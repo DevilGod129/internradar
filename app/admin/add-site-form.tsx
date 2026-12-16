@@ -1,25 +1,35 @@
-'use client';
+"use client";
 
-import { useActionState, useTransition } from 'react';
-import { addSiteAction } from './actions';
+import { useActionState, useEffect, useRef, useTransition } from "react";
+import { addSiteAction } from "./actions";
 
 const inputClass =
-  'mt-1.5 w-full rounded-md border border-line bg-paper px-3 py-2.5 text-base text-ink placeholder:text-muted/70 ' +
-  'focus-visible:border-signal disabled:opacity-60';
+  "mt-1.5 w-full rounded-md border border-line bg-paper px-3 py-2.5 text-base text-ink placeholder:text-muted/70 " +
+  "focus-visible:border-signal disabled:opacity-60";
 
 export default function AddSiteForm() {
   const [state, formAction, isPending] = useActionState(addSiteAction, null);
   const [isTransition, startTransition] = useTransition();
   const submitting = isPending || isTransition;
+  const formRef = useRef<HTMLFormElement>(null);
 
+  useEffect(() => {
+    if (state?.status === "success") {
+      formRef.current?.reset();
+    }
+  }, [state]);
   const nameError = state?.fieldErrors?.name?.[0];
   const urlError = state?.fieldErrors?.url?.[0];
   const passwordError = state?.fieldErrors?.password?.[0];
-  const formError = state && state.status === 'error' && state.message && !state.fieldErrors ? state.message : null;
+  const formError =
+    state && state.status === "error" && state.message && !state.fieldErrors
+      ? state.message
+      : null;
 
   return (
     <form
       action={formAction}
+      ref={formRef}
       // Submit through a transition so React does not clear the fields after an error.
       onSubmit={(e) => {
         e.preventDefault();
@@ -44,7 +54,7 @@ export default function AddSiteForm() {
           maxLength={60}
           placeholder="e.g. Fusemachines"
           aria-invalid={nameError ? true : undefined}
-          aria-describedby={nameError ? 'name-error' : undefined}
+          aria-describedby={nameError ? "name-error" : undefined}
           className={inputClass}
         />
         {nameError ? (
@@ -68,7 +78,7 @@ export default function AddSiteForm() {
           maxLength={200}
           placeholder="https://example.com/careers"
           aria-invalid={urlError ? true : undefined}
-          aria-describedby={urlError ? 'url-error' : 'url-hint'}
+          aria-describedby={urlError ? "url-error" : "url-hint"}
           className={inputClass}
         />
         {urlError ? (
@@ -93,11 +103,15 @@ export default function AddSiteForm() {
           autoComplete="current-password"
           disabled={submitting}
           aria-invalid={passwordError ? true : undefined}
-          aria-describedby={passwordError ? 'password-error' : undefined}
+          aria-describedby={passwordError ? "password-error" : undefined}
           className={inputClass}
         />
         {passwordError ? (
-          <p id="password-error" role="alert" className="mt-1.5 text-sm text-bad">
+          <p
+            id="password-error"
+            role="alert"
+            className="mt-1.5 text-sm text-bad"
+          >
             {passwordError}
           </p>
         ) : null}
@@ -108,7 +122,7 @@ export default function AddSiteForm() {
           {formError}
         </p>
       ) : null}
-      {state && state.status === 'success' ? (
+      {state && state.status === "success" ? (
         <p role="status" className="mt-5 text-sm text-signal">
           {state.message}
         </p>
@@ -119,7 +133,7 @@ export default function AddSiteForm() {
         disabled={submitting}
         className="mt-6 inline-flex w-full items-center justify-center rounded-md bg-signal px-5 py-2.5 text-base font-semibold text-paper hover:opacity-90 disabled:opacity-60 sm:w-auto"
       >
-        {submitting ? 'Adding…' : 'Add page'}
+        {submitting ? "Adding…" : "Add page"}
       </button>
     </form>
   );

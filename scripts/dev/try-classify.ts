@@ -1,6 +1,6 @@
 import fs from "node:fs";
-import { classifyPosting } from "../lib/classify";
-import { shouldAlert } from "../lib/deadline";
+import { classifyPosting } from "../../lib/classify";
+import { shouldAlert } from "../../lib/deadline";
 
 type Ex = { file: string; label: boolean };
 

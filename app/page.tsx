@@ -11,6 +11,7 @@ type Tone = "ok" | "warn" | "bad" | "idle";
 
 const STATUS: Record<string, { tone: Tone; label: string }> = {
   NO_INTERN_SIGNAL: { tone: "ok", label: "No internship wording" },
+
   BACKFILL: { tone: "ok", label: "Re-checked saved text" },
   SKIPPED_BUDGET: {
     tone: "warn",
@@ -26,7 +27,10 @@ const STATUS: Record<string, { tone: Tone; label: string }> = {
     label: "Paused, classifier quota used up",
   },
   FETCH_ERROR: { tone: "bad", label: "Could not load the page" },
-  MODEL_ERROR: { tone: "bad", label: "Could not classify the changes" },
+  MODEL_ERROR: {
+    tone: "warn",
+    label: "Could not check for internships, will retry",
+  },
 };
 
 function describe(status: string | null): { tone: Tone; label: string } {
