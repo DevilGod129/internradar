@@ -9,3 +9,4 @@ T008 [ ] GitHub Actions cron + secrets. Check: manual run succeeds.
 T009 [x] Dashboard (read-only) + add-site form behind ADMIN_PASSWORD.
 T010 [x] Evaluation script over eval/labels.json: precision, recall, title/deadline accuracy; results in README.
 T011 [x] Baseline classification via internFilter + shared classifyAndStore; runBackfill + scripts/backfill.ts; model budget; classifier timeoutMs 30000.
+T012 [x] Classifier chain: second Gemini model, GitHub Models, Groq, OpenRouter, opt-in rules step; deadline text normalizer.

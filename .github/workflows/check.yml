@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  models: read
 
 concurrency:
   group: check-${{ github.ref }}
@@ -33,3 +34,8 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           GEMINI_FALLBACK_MODEL: ${{ vars.GEMINI_FALLBACK_MODEL }}
+          GH_MODELS_TOKEN: ${{ github.token }}
+          GH_MODELS_MODEL: ${{ vars.GH_MODELS_MODEL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_MODEL: ${{ vars.GROQ_MODEL }}
+          ENABLE_RULES_FALLBACK: ${{ vars.ENABLE_RULES_FALLBACK }}

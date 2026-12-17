@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { classifyPosting } from "../lib/classify";
+import { buildClassifier } from "../lib/classifyChain";
 import { DryRunRepository, InMemoryRepository, Repository } from "../lib/db";
 import { SupabaseRepository } from "../lib/db.supabase";
 import { exitCodeFor, RunCheckSummary, runBackfill } from "../lib/runCheck";
@@ -107,10 +107,10 @@ async function main() {
     process.env.DISCORD_WEBHOOK_URL && !flags.dryRun
       ? new DiscordNotifier(process.env.DISCORD_WEBHOOK_URL)
       : new ConsoleNotifier();
-
+  const classifyModel = buildClassifier(process.env);
   const summary = await runBackfill({
     repo,
-    classify: (addedText) => classifyPosting(addedText),
+    classify: (addedText) => classifyModel(addedText),
     notifier,
     limit: flags.limit,
     only: flags.only,

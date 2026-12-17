@@ -1,5 +1,5 @@
-import { z } from 'zod';
-import { ModelError } from './errors';
+import { z } from "zod";
+import { ModelError } from "./errors";
 
 export interface Posting {
   isInternship: boolean;
@@ -41,7 +41,7 @@ const postingSchema = z.object({
       if (!val || !val.trim()) return null;
       try {
         const parsed = new URL(val.trim());
-        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
           return parsed.href;
         }
         return null;
@@ -68,12 +68,12 @@ Rules:
 
 function redactApiKey(str: string, apiKey?: string): string {
   if (!apiKey) return str;
-  return str.split(apiKey).join('[REDACTED]');
+  return str.split(apiKey).join("[REDACTED]");
 }
 
 export async function classifyPosting(
   addedText: string,
-  options: ClassifyOptions = {}
+  options: ClassifyOptions = {},
 ): Promise<ClassifyResult> {
   if (!addedText || !addedText.trim()) {
     return { postings: [], truncated: false };
@@ -81,12 +81,12 @@ export async function classifyPosting(
 
   const model = options.model || process.env.GEMINI_MODEL;
   if (!model) {
-    throw new Error('Missing GEMINI_MODEL configuration');
+    throw new Error("Missing GEMINI_MODEL configuration");
   }
 
   const apiKey = options.apiKey || process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    throw new Error('Missing GEMINI_API_KEY configuration');
+    throw new Error("Missing GEMINI_API_KEY configuration");
   }
 
   const fetchFn = options.fetchFn || fetch;
@@ -99,12 +99,15 @@ export async function classifyPosting(
   if (textToAnalyze.length > 8000) {
     truncated = true;
     const slice = textToAnalyze.slice(0, 8000);
-    const lastNewline = slice.lastIndexOf('\n');
+    const lastNewline = slice.lastIndexOf("\n");
     textToAnalyze = lastNewline !== -1 ? slice.slice(0, lastNewline) : slice;
   }
 
   // Neutralize closing tag </untrusted_page_text> to prevent prompt injection escaping
-  const neutralizedText = textToAnalyze.replace(/<\/untrusted_page_text>/gi, '<\\/untrusted_page_text>');
+  const neutralizedText = textToAnalyze.replace(
+    /<\/untrusted_page_text>/gi,
+    "<\\/untrusted_page_text>",
+  );
 
   const promptContent = `${SYSTEM_PROMPT}
 
@@ -123,25 +126,25 @@ ${neutralizedText}
       },
     ],
     generationConfig: {
-      responseMimeType: 'application/json',
+      responseMimeType: "application/json",
       responseSchema: {
-        type: 'OBJECT',
+        type: "OBJECT",
         properties: {
           postings: {
-            type: 'ARRAY',
+            type: "ARRAY",
             items: {
-              type: 'OBJECT',
+              type: "OBJECT",
               properties: {
-                isInternship: { type: 'BOOLEAN' },
-                title: { type: 'STRING', nullable: true },
-                deadlineText: { type: 'STRING', nullable: true },
-                applyUrl: { type: 'STRING', nullable: true },
+                isInternship: { type: "BOOLEAN" },
+                title: { type: "STRING", nullable: true },
+                deadlineText: { type: "STRING", nullable: true },
+                applyUrl: { type: "STRING", nullable: true },
               },
-              required: ['isInternship'],
+              required: ["isInternship"],
             },
           },
         },
-        required: ['postings'],
+        required: ["postings"],
       },
     },
   };
@@ -154,20 +157,23 @@ ${neutralizedText}
 
     try {
       return await fetchFn(endpointUrl, {
-        method: 'POST',
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
         },
         body: JSON.stringify(payload),
         signal: controller.signal,
       });
     } catch (err: unknown) {
       if (
-        (err instanceof Error && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === "AbortError") ||
         controller.signal.aborted
       ) {
-        throw new ModelError('MODEL_TIMEOUT', `Model request timed out after ${timeoutMs}ms`);
+        throw new ModelError(
+          "MODEL_TIMEOUT",
+          `Model request timed out after ${timeoutMs}ms`,
+        );
       }
       const rawMessage = err instanceof Error ? err.message : String(err);
       throw new Error(redactApiKey(rawMessage, apiKey));
@@ -180,16 +186,20 @@ ${neutralizedText}
     const res = await callModel();
 
     if (res.status === 429) {
-      throw new ModelError('MODEL_RATE_LIMITED', 'Model rate limit exceeded (HTTP 429)', 429);
+      throw new ModelError(
+        "MODEL_RATE_LIMITED",
+        "Model rate limit exceeded (HTTP 429)",
+        429,
+      );
     }
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => '');
+      const errText = await res.text().catch(() => "");
       const sanitized = redactApiKey(errText, apiKey);
       throw new ModelError(
-        'MODEL_HTTP_ERROR',
+        "MODEL_HTTP_ERROR",
         `Model HTTP error ${res.status}: ${sanitized || res.statusText}`,
-        res.status
+        res.status,
       );
     }
 
@@ -197,28 +207,40 @@ ${neutralizedText}
     try {
       parsedResponse = await res.json();
     } catch {
-      throw new ModelError('MODEL_INVALID_OUTPUT', 'Failed to parse model HTTP response as JSON');
+      throw new ModelError(
+        "MODEL_INVALID_OUTPUT",
+        "Failed to parse model HTTP response as JSON",
+      );
     }
 
-    const candidate = (parsedResponse as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> })
-      ?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const candidate = (
+      parsedResponse as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      }
+    )?.candidates?.[0]?.content?.parts?.[0]?.text;
 
-    if (typeof candidate !== 'string') {
-      throw new ModelError('MODEL_INVALID_OUTPUT', 'Model response missing text candidate');
+    if (typeof candidate !== "string") {
+      throw new ModelError(
+        "MODEL_INVALID_OUTPUT",
+        "Model response missing text candidate",
+      );
     }
 
     let parsedContent: unknown;
     try {
       parsedContent = JSON.parse(candidate);
     } catch {
-      throw new ModelError('MODEL_INVALID_OUTPUT', 'Model generated invalid JSON text');
+      throw new ModelError(
+        "MODEL_INVALID_OUTPUT",
+        "Model generated invalid JSON text",
+      );
     }
 
     const validation = responseSchema.safeParse(parsedContent);
     if (!validation.success) {
       throw new ModelError(
-        'MODEL_INVALID_OUTPUT',
-        `Model output failed schema validation: ${validation.error.message}`
+        "MODEL_INVALID_OUTPUT",
+        `Model output failed schema validation: ${validation.error.message}`,
       );
     }
 
@@ -230,7 +252,7 @@ ${neutralizedText}
     const postings = await executeAttempt();
     return { postings, truncated };
   } catch (err) {
-    if (err instanceof ModelError && err.code === 'MODEL_INVALID_OUTPUT') {
+    if (err instanceof ModelError && err.code === "MODEL_INVALID_OUTPUT") {
       // Retry once on invalid output
       const postings = await executeAttempt();
       return { postings, truncated };
