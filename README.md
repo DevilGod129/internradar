@@ -1,4 +1,5 @@
 # InternRadar
+Ps: Independent student project. Not affiliated with the listed companies. Data comes from their public pages.
 
 InternRadar watches Nepali company career pages and sends a Discord alert when a new internship appears. It fetches each page politely, detects what changed, asks an AI model to pick out real internship openings from the new text, and shows everything on a public dashboard.
 
