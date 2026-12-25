@@ -1,5 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { dedupeKey, InMemoryRepository } from '../lib/db';
+import { dedupeKey, InMemoryRepository, isStillListed } from '../lib/db';
+
+describe('isStillListed', () => {
+  const page = 'Careers\nSoftware Engineering Intern - Kathmandu\nSenior Designer';
+
+  it('finds the title ignoring case and punctuation', () => {
+    expect(isStillListed('software engineering intern (Kathmandu)', page)).toBe(true);
+  });
+
+  it('is false once the title is gone from the page', () => {
+    expect(isStillListed('Backend Intern', page)).toBe(false);
+  });
+
+  it('matches whole words only', () => {
+    expect(isStillListed('Engineer Intern', 'Software Engineering Interns')).toBe(false);
+  });
+
+  it('never hides on unknown: no snapshot, empty or placeholder title', () => {
+    expect(isStillListed('Backend Intern', null)).toBe(true);
+    expect(isStillListed('', page)).toBe(true);
+    expect(isStillListed('Untitled internship', page)).toBe(true);
+  });
+
+  it('ignores the rules-fallback "(unverified)" suffix', () => {
+    expect(isStillListed('Senior Designer (unverified)', page)).toBe(true);
+  });
+
+  it('works for Nepali script', () => {
+    expect(isStillListed('इन्टर्नशिप Frontend', 'नयाँ अवसर\nइन्टर्नशिप Frontend आवेदन खुला')).toBe(true);
+  });
+});
 
 describe('dedupeKey', () => {
   it('collapses whitespace and converts title and deadline to lowercase', () => {
@@ -202,5 +232,21 @@ describe('InMemoryRepository', () => {
     const result = await repo.listPostingsWithSiteNames({ limit: 1 });
     expect(result).toHaveLength(1);
     expect(result[0].siteName).toBe('Test Site');
+  });
+
+  it('listPostingsWithSiteNames flags a posting that left the page', async () => {
+    const repo = new InMemoryRepository();
+    const site = await repo.addSite({ name: 'Test Site', url: 'https://test.com' });
+    await repo.insertPostingIfNew(site.id, { title: 'Intern A' });
+    await repo.insertPostingIfNew(site.id, { title: 'Intern B' });
+
+    await repo.upsertSnapshot(site.id, 'h1', 'Careers\nIntern A\nIntern B');
+    let result = await repo.listPostingsWithSiteNames();
+    expect(result.every((p) => p.stillListed)).toBe(true);
+
+    await repo.upsertSnapshot(site.id, 'h2', 'Careers\nIntern B');
+    result = await repo.listPostingsWithSiteNames();
+    expect(result.find((p) => p.title === 'Intern A')?.stillListed).toBe(false);
+    expect(result.find((p) => p.title === 'Intern B')?.stillListed).toBe(true);
   });
 });

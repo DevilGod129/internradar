@@ -58,6 +58,8 @@ export interface SiteWithLatestRun extends SiteRow {
 export interface PostingWithSite extends PostingRow {
   siteName: string;
   siteUrl: string;
+  /** False when the title no longer appears in the site's latest saved page text. */
+  stillListed: boolean;
 }
 
 export interface Repository {
@@ -91,6 +93,22 @@ export function dedupeKey(posting: { title?: string | null; deadline_text?: stri
   const cleanDeadline = rawDeadline.toLowerCase().replace(/\s+/g, ' ');
 
   return `${cleanTitle}|${cleanDeadline}`;
+}
+
+function wordsOnly(s: string): string {
+  return s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+}
+
+/**
+ * True while the posting's title still appears (whole words, punctuation ignored) in the site's
+ * latest saved page text. Unknown cases count as listed so a posting is never hidden by guesswork.
+ * shortcut: a title the model reworded will read as "no longer listed"; upgrade by storing the source line.
+ */
+export function isStillListed(title: string, snapshotText: string | null | undefined): boolean {
+  if (!snapshotText) return true;
+  const t = wordsOnly(title.replace(/\s*\(unverified\)\s*$/i, ''));
+  if (!t || t === 'untitled internship') return true;
+  return ` ${wordsOnly(snapshotText)} `.includes(` ${t} `);
 }
 
 export class InMemoryRepository implements Repository {
@@ -236,10 +254,12 @@ export class InMemoryRepository implements Repository {
     const result: PostingWithSite[] = [];
     for (const posting of postings) {
       const site = await this.getSite(posting.site_id);
+      const snapshot = await this.getSnapshot(posting.site_id);
       result.push({
         ...posting,
         siteName: site?.name ?? 'Unknown site',
         siteUrl: site?.url ?? '',
+        stillListed: isStillListed(posting.title, snapshot?.text),
       });
     }
     return result;

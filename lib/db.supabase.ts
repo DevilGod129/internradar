@@ -1,6 +1,7 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import {
   dedupeKey,
+  isStillListed,
   NewPosting,
   PostingRow,
   PostingWithSite,
@@ -260,12 +261,24 @@ export class SupabaseRepository implements Repository {
       PostingRow & { sites: { name: string; url: string } | null }
     >;
 
+    const siteIds = [...new Set(rows.map((r) => r.site_id))];
+    const textBySite = new Map<string, string>();
+    if (siteIds.length > 0) {
+      const { data: snaps, error: snapError } = await this.client
+        .from('snapshots')
+        .select('site_id, text')
+        .in('site_id', siteIds);
+      if (snapError) throw snapError;
+      for (const s of snaps ?? []) textBySite.set(s.site_id, s.text);
+    }
+
     return rows.map((row) => {
       const { sites, ...postingRow } = row;
       return {
         ...postingRow,
         siteName: sites?.name ?? 'Unknown site',
         siteUrl: sites?.url ?? '',
+        stillListed: isStillListed(row.title, textBySite.get(row.site_id)),
       };
     });
   }

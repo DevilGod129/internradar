@@ -99,7 +99,9 @@ function PostingRow({
         </p>
         <p className="mt-1 text-sm text-muted">{posting.siteName}</p>
         <p className="mt-1 text-sm">
-          {posting.deadline_text ? (
+          {!posting.stillListed ? (
+            <span className="text-bad">No longer listed on the company page</span>
+          ) : posting.deadline_text ? (
             <span className={closed ? "text-bad" : "text-signal"}>
               {closed ? "Deadline passed: " : "Apply by "}
               {posting.deadline_text}
@@ -138,7 +140,7 @@ async function Dashboard() {
 
   const rows = postings.map((posting) => ({
     posting,
-    expired: isExpired(posting.deadline_text),
+    expired: isExpired(posting.deadline_text) || !posting.stillListed,
   }));
   const open = rows.filter((r) => !r.expired);
   const closed = rows.filter((r) => r.expired);
